@@ -9,8 +9,9 @@
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "ui/app_state.rs",
-        1,
-        "finding josh and claude on disk (PATH and the tools folder)",
+        2,
+        "finding josh and claude on disk (PATH and the tools folder); finding the repositories in \
+         the repositories folder",
     ),
     (
         "ui/tab/editor.rs",

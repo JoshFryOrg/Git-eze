@@ -142,10 +142,21 @@ fn a_new_repository_starts_on_the_chosen_branch_and_can_commit_its_files() {
         git(&dir, &["symbolic-ref", "--short", "HEAD"]).trim(),
         "trunk"
     );
-    std::fs::write(dir.join("a.txt"), "a").unwrap();
-    assert!(has_files(&dir));
     git(&dir, &["config", "user.name", "T"]);
     git(&dir, &["config", "user.email", "t@example.com"]);
+    let started = tmp.path().join("started");
+    init_repo(g, &started, "main", &log).wait().unwrap();
+    git(&started, &["config", "user.name", "T"]);
+    git(&started, &["config", "user.email", "t@example.com"]);
+    let readme = start_with_readme(g, &started, "Initial commit", &log);
+    readme.wait().unwrap();
+    assert_eq!(git(&started, &["show", "HEAD:README.md"]), "# started\n");
+    assert_eq!(
+        git(&started, &["log", "--format=%s"]).trim(),
+        "Initial commit"
+    );
+    std::fs::write(dir.join("a.txt"), "a").unwrap();
+    assert!(has_files(&dir));
     first_commit(g, &dir, "Initial commit", &log)
         .wait()
         .unwrap();
@@ -815,4 +826,65 @@ fn a_rebasing_pull_keeps_a_local_merge() {
         git(&dir, &["rev-list", "--count", "HEAD..origin/main"]).trim(),
         "0"
     );
+}
+
+/// A branch that syncs with nothing pulls from the remote's branch of the same name and keeps the
+/// link; one the remote does not have stays unlinked, and the pull says why.
+#[test]
+fn pull_links_a_branch_to_its_copy_on_the_remote() {
+    let tmp = tempfile::tempdir().unwrap();
+    let origin = tmp.path().join("origin");
+    std::fs::create_dir(&origin).unwrap();
+    git(&origin, &["init", "-q", "-b", "main"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    git(tmp.path(), &["clone", "-q", "origin", "here"]);
+    let dir = tmp.path().join("here");
+    git(&dir, &["branch", "--unset-upstream"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    let repo = user_repo(&dir);
+    let pull = || smol::block_on(repo.pull(PullMode::FfOnly, &Progress::default()));
+    pull().unwrap();
+    assert_eq!(git(&dir, &["log", "-1", "--format=%s"]).trim(), "two");
+    let upstream = ["rev-parse", "--abbrev-ref", "main@{upstream}"];
+    assert_eq!(git(&dir, &upstream).trim(), "origin/main");
+
+    git(&dir, &["checkout", "-q", "--no-track", "-b", "only-here"]);
+    let GitError::Failed { stderr, .. } = pull().unwrap_err() else {
+        panic!("git refused it");
+    };
+    use crate::git::problem::{Problem, classify};
+    assert_eq!(classify(&stderr), Some(Problem::NotOnServer));
+}
+
+/// A branch can be told to sync with one the server does not have yet; the next push makes it.
+/// Until then a pull has nothing to fetch. One with another name is refused by a plain push.
+#[test]
+fn a_branch_syncs_with_one_that_is_not_there_yet() {
+    use crate::git::problem::{Problem, classify};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("here");
+    std::fs::create_dir(&dir).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&dir, &["clone", "-q", "--bare", ".", "../server.git"]);
+    git(&dir, &["remote", "add", "origin", "../server.git"]);
+    git(&dir, &["fetch", "-q"]);
+    git(
+        &dir,
+        &["checkout", "-q", "-b", "fix", "--track", "origin/main"],
+    );
+    let repo = user_repo(&dir);
+    let why = |r: Result<(), GitError>| match r.unwrap_err() {
+        GitError::Failed { stderr, .. } => classify(&stderr),
+        other => panic!("{other}"),
+    };
+    let push = || repo.push_branch(true, false, &Progress::default());
+    assert_eq!(why(push()), Some(Problem::OtherName));
+
+    assert!(repo.set_upstream("fix", "nowhere/fix").wait().is_err());
+    repo.set_upstream("fix", "origin/fix").wait().unwrap();
+    let pull = smol::block_on(repo.pull(PullMode::FfOnly, &Progress::default()));
+    assert_eq!(why(pull), Some(Problem::NotOnServer));
+    push().unwrap();
+    assert!(git(&tmp.path().join("server.git"), &["branch"]).contains("fix"));
 }

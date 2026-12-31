@@ -27,6 +27,7 @@ pub mod picked;
 pub mod ref_labels;
 pub mod repo_sets;
 pub mod repo_view;
+pub mod repos_folder;
 pub mod review;
 pub mod session;
 pub mod settings;

@@ -150,7 +150,7 @@ Makes a folder a new repository (--branch names the first branch; --commit commi
 Data: `{path, branch, committed}`
 
 - `<path>` (required)
-- `--branch`: The first branch's name (default: git's init.defaultBranch, else main)
+- `--branch`: The first branch's name (default: init.defaultBranch in your own git settings, else main)
 - `--commit` one of true, false: Also commit the files already in the folder ("Initial commit")
 
 ### `repo clone`

@@ -34,15 +34,81 @@ pub fn clean_name(name: &str) -> String {
     out.trim_matches(|c| c == '-' || c == '.').to_string()
 }
 
-/// `gh repo create <name> --private|--public`. The name goes after the subcommand as gh expects
-/// (it is checked by [`clean_name`] first, so it never starts with `-`).
-pub fn create_args(name: &str, private: bool) -> Vec<String> {
-    vec![
+/// What to make: `owner` is an organisation, or `None` for the signed-in account.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NewRepo {
+    pub owner: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub private: bool,
+}
+
+/// `gh repo create [owner/]<name> --private|--public [--description=<text>]`. The name goes after
+/// the subcommand as gh expects (it is checked by [`clean_name`] first, so it never starts with
+/// `-`); the description is joined to its flag, so one that starts with `-` is still text.
+pub fn create_args(new: &NewRepo) -> Vec<String> {
+    let name = match &new.owner {
+        Some(owner) => format!("{owner}/{}", new.name),
+        None => new.name.clone(),
+    };
+    let mut args = vec![
         "repo".into(),
         "create".into(),
-        name.into(),
-        if private { "--private" } else { "--public" }.into(),
-    ]
+        name,
+        if new.private { "--private" } else { "--public" }.into(),
+    ];
+    let description = new.description.trim();
+    if !description.is_empty() {
+        args.push(format!("--description={description}"));
+    }
+    args
+}
+
+/// Where the signed-in account may make a repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Owners {
+    pub login: String,
+    /// The organisations it may make one in, by name.
+    pub orgs: Vec<String>,
+}
+
+const OWNERS_QUERY: &str =
+    "query{viewer{login organizations(first:100){nodes{login viewerCanCreateRepositories}}}}";
+
+/// Parses the answer to [`OWNERS_QUERY`].
+pub fn parse_owners(out: &[u8]) -> Result<Owners, GitError> {
+    let bad = |detail: String| GitError::Parse {
+        what: "gh api graphql (organisations)",
+        detail,
+    };
+    let v: serde_json::Value = serde_json::from_slice(out).map_err(|e| bad(e.to_string()))?;
+    let viewer = &v["data"]["viewer"];
+    let login = viewer["login"]
+        .as_str()
+        .ok_or_else(|| bad("no login".into()))?;
+    let nodes = viewer["organizations"]["nodes"].as_array();
+    let mut orgs: Vec<String> = (nodes.into_iter().flatten())
+        .filter(|o| o["viewerCanCreateRepositories"] == true)
+        .filter_map(|o| Some(o["login"].as_str()?.to_string()))
+        .collect();
+    orgs.sort_by_key(|o| o.to_lowercase());
+    Ok(Owners {
+        login: login.to_string(),
+        orgs,
+    })
+}
+
+/// Reads where the account (of `config_dir` when given) may make a repository.
+pub async fn owners(
+    program: &Path,
+    dir: &Path,
+    log: CommandLog,
+    config_dir: Option<&Path>,
+) -> Result<Owners, GitError> {
+    let r = super::accounts::runner_in(program, dir, log, config_dir);
+    let query = format!("query={OWNERS_QUERY}");
+    let args = ["api", "graphql", "-f", &query];
+    parse_owners(&r.run_async(args, Mode::Background).await?)
 }
 
 /// The new repository's address from gh's output (it prints the URL on standard output).
@@ -61,15 +127,17 @@ pub async fn create(
     dir: &Path,
     log: CommandLog,
     config_dir: Option<&Path>,
-    name: &str,
-    private: bool,
+    new: &NewRepo,
 ) -> Result<String, GitError> {
-    let name = clean_name(name);
-    if name.is_empty() {
+    let new = NewRepo {
+        name: clean_name(&new.name),
+        ..new.clone()
+    };
+    if new.name.is_empty() {
         return Err(GitError::Other(String::new()));
     }
     let r = super::accounts::runner_in(program, dir, log, config_dir);
-    let out = r.run_async(create_args(&name, private), Mode::User).await?;
+    let out = r.run_async(create_args(&new), Mode::User).await?;
     parse_created_url(&out).ok_or_else(|| GitError::Parse {
         what: "gh repo create",
         detail: String::from_utf8_lossy(&out).into_owned(),
@@ -81,6 +149,14 @@ mod tests {
     use super::super::fake::FakeGh;
     use super::*;
     use crate::git::Wait as _;
+
+    fn new(name: &str) -> NewRepo {
+        NewRepo {
+            name: name.into(),
+            private: true,
+            ..Default::default()
+        }
+    }
 
     #[test]
     fn names_from_folders() {
@@ -96,14 +172,44 @@ mod tests {
         let f = FakeGh::new();
         f.answer("repo-create", "https://github.com/me/my-app\n");
         let log = CommandLog::default();
-        let url = create(&f.program, f.dir.path(), log.clone(), None, "my app", true)
+        let url = create(&f.program, f.dir.path(), log.clone(), None, &new("my app"))
             .wait()
             .unwrap();
         assert_eq!(url, "https://github.com/me/my-app");
         assert_eq!(f.calls(), vec!["repo create my-app --private"]);
         assert_eq!(log.len(), 1);
         assert!(f.envs().iter().all(|e| e == "v1"), "gh never prompts");
-        assert_eq!(create_args("x", false)[3], "--public");
+        let there = NewRepo {
+            owner: Some("example-org".into()),
+            description: " -v is \"verbose\" ".into(),
+            private: false,
+            ..new("x")
+        };
+        assert_eq!(
+            create_args(&there)[2..],
+            [
+                "example-org/x",
+                "--public",
+                "--description=-v is \"verbose\""
+            ]
+        );
+    }
+
+    #[test]
+    fn owners_are_the_account_and_the_organisations_it_may_add_to() {
+        let f = FakeGh::new();
+        f.answer(
+            "api-graphql",
+            r#"{"data":{"viewer":{"login":"alice","organizations":{"nodes":[
+                {"login":"zoo","viewerCanCreateRepositories":true},
+                {"login":"readers","viewerCanCreateRepositories":false},
+                {"login":"Acme","viewerCanCreateRepositories":true}]}}}}"#,
+        );
+        let read = owners(&f.program, f.dir.path(), CommandLog::default(), None);
+        let read = read.wait().unwrap();
+        assert_eq!(read.login, "alice");
+        assert_eq!(read.orgs, ["Acme", "zoo"]);
+        assert!(parse_owners(b"{}").is_err());
     }
 
     #[test]
@@ -118,8 +224,7 @@ mod tests {
             f.dir.path(),
             CommandLog::default(),
             None,
-            "x",
-            true,
+            &new("x"),
         )
         .wait();
         assert!(e.unwrap_err().to_string().contains("already exists"));
@@ -129,8 +234,7 @@ mod tests {
                 f.dir.path(),
                 CommandLog::default(),
                 None,
-                "!!",
-                true
+                &new("!!")
             )
             .wait()
             .is_err()

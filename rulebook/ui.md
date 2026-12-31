@@ -119,6 +119,21 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `layout::BUTTON_ROW_MIN` (2026-12-15).
 - **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
   2026-12-15); geometry is pure in `ui::graph_view`.
+- **A worktree's tab leads with its repository's name**, then the worktree's in grey (`Tab::tab_names`; maintainer,
+  2026-12-31: "Why does the worktree name replace the tab name?"). Reason: the folder's name alone no longer said
+  which repository it was.
+- **The empty window lists every recent repository, then the rest of the user's repositories folder**
+  (`Settings::repos_folder`, `app::repos_folder`; maintainer, 2026-12-31), as does the switcher. Linked worktrees
+  are left out there: they show under their own repository.
+- **A branch that syncs with one of another name carries a warning mark**, in the left panel and on Push, whose
+  tooltip names it (`ref_labels::syncs_with_other_name`; maintainer, 2026-12-31). Reason: work could be pushed to
+  the wrong branch. Pull on a branch with no place to sync links it to the remote's branch of the same name first
+  (`Repo::pull`), and one the server lacks offers Push.
+- **Publishing asks whose the repository is** (the account, or an organisation it may add to) **and for an optional
+  description** (`ui::tab::publish`; maintainer, 2026-12-31).
+- **A new repository starts with a README and a first commit** unless unticked, on `main` unless the user's own
+  git settings name another branch (maintainer, 2026-12-31). Git's computer-wide setting is not asked: Git for
+  Windows' installer writes `master` there. A folder that already holds files is still asked about first.
 - **A stash's line is dashed** from its dot down to the commit it was made on (`graph::Row::top_dashed`,
   `bottom_dashed`; maintainer, 2026-12-30). Reason: it is not a branch and should not read as one.
 - **The graph reads like the reference client's** (maintainer, 2026-12-17, after comparing screenshots): commits

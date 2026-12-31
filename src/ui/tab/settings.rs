@@ -92,6 +92,24 @@ fn switch(id: &'static str, on: bool, f: fn(&mut crate::app::settings::Settings)
 type Choice = (SharedString, bool, Rc<dyn Fn(&mut App)>);
 
 /// A small button showing the current choice, opening a menu of the others.
+/// The repositories folder: none, the one chosen, or choosing another.
+fn repos_folder_select(chosen: Option<&std::path::Path>) -> AnyElement {
+    let mut choices: Vec<Choice> = vec![(
+        s::SET_REPOS_FOLDER_NONE.into(),
+        chosen.is_none(),
+        Rc::new(|cx| app_state::set_repos_folder(None, cx)),
+    )];
+    if let Some(folder) = chosen {
+        choices.push((folder.display().to_string().into(), true, Rc::new(|_| {})));
+    }
+    choices.push((
+        s::SET_REPOS_FOLDER_CHOOSE.into(),
+        false,
+        Rc::new(app_state::choose_repos_folder),
+    ));
+    select("set-repos-folder", choices)
+}
+
 fn select(id: &'static str, choices: Vec<Choice>) -> AnyElement {
     let current = choices
         .iter()
@@ -657,6 +675,11 @@ impl Tab {
                     div().into_any_element(),
                 )
             }
+            Item::ReposFolder => row(
+                s::SET_REPOS_FOLDER.get(),
+                hint(s::SETH_REPOS_FOLDER.get()),
+                repos_folder_select(st.repos_folder.as_deref()),
+            ),
             Item::Restore => row(
                 s::SET_RESTORE.get(),
                 None,

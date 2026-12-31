@@ -52,6 +52,8 @@ pub(super) struct SignInFlow {
     pub way: Way,
     pub features: Vec<Feature>,
     pub input: Option<Entity<InputState>>,
+    /// The first screen's main button (Next, or Install), which has the keyboard at the start.
+    pub next: Option<FocusHandle>,
     /// `None`: still looking for gh.
     pub gh_found: Option<bool>,
     pub folder: Option<PathBuf>,
@@ -199,6 +201,7 @@ impl Tab {
         } else {
             Way::Token
         };
+        let next = cx.focus_handle();
         let mut flow = SignInFlow {
             git: Some(super::signin_git::GitLogin::new(window, cx)),
             kind,
@@ -206,6 +209,7 @@ impl Tab {
             way,
             features: flow::suggested_features(has_github || self.repo.is_none()),
             input: Some(input),
+            next: Some(next.clone()),
             folder,
             then,
             ..Default::default()
@@ -236,6 +240,9 @@ impl Tab {
                 None => dialog,
             }
         });
+        // After opening, which takes the focus: left alone, it goes to Cancel, and Enter closed
+        // the dialog instead of going on.
+        window.focus(&next, cx);
     }
 
     /// The folder this sign-in goes to: the repository's chosen app folder, else a fresh one.
@@ -711,6 +718,7 @@ impl Tab {
             }));
         let next = |label: &'static str, enabled: bool, cx: &mut Context<Self>| {
             crate::ui::button::primary("si-next", crate::ui::button::Size::Regular)
+                .when_some(f.next.as_ref(), |b, next| b.track_focus(next))
                 .label(label)
                 .disabled(!enabled)
                 .on_click(cx.listener(|this, _, w, cx| this.signin_next(w, cx)))
@@ -725,6 +733,7 @@ impl Tab {
                                 "si-install",
                                 crate::ui::button::Size::Regular,
                             )
+                            .when_some(f.next.as_ref(), |b, next| b.track_focus(next))
                             .label(s::SI_INSTALL)
                             .icon(icons::DOWNLOAD)
                             .on_click(cx.listener(|this, _, _, cx| this.signin_install(cx))),
