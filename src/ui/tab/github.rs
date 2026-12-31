@@ -69,6 +69,8 @@ pub(super) struct PrView {
     pub runs: Vec<Run>,
     /// The ways the repository allows merging (the merge dialog offers only these).
     pub merge_methods: Vec<MergeMethod>,
+    /// How many commits of its base an open one does not have, where it can be brought up to date.
+    pub behind: Option<u64>,
 }
 
 /// What one background read found.
@@ -80,6 +82,10 @@ struct GhRead {
 struct Lists {
     /// Change requests of yours that were merged since the last read (N3b).
     merged: Vec<notify::Notice>,
+    /// Branches here found to be merged.
+    done: Vec<crate::git::tidy::Merged>,
+    /// The branches it could say merged or not about.
+    answered: Vec<crate::app::github_state::BranchAsStood>,
     prs: Vec<PullRequest>,
     issues: Vec<forge_api::Issue>,
     default_branch: Option<String>,
@@ -282,6 +288,8 @@ impl Tab {
             .as_ref()
             .and_then(|s| Some((s.branch.head.clone()?, s.branch.oid.clone()?)));
         let need_default = state.github.default_branch.is_none();
+        let refs = state.refs.clone();
+        let ask = state.github.to_ask(&refs);
         // N3b: the own change requests open at the last read, to tell a merge when one leaves.
         let login = state.github.login().unwrap_or("").to_string();
         let mine_open: Vec<PullRequest> = state
@@ -326,7 +334,25 @@ impl Tab {
                             merged.push(m);
                         }
                     }
+                    let mut done = Vec::new();
+                    let mut answered = Vec::new();
+                    for branch in ask {
+                        let Ok(found) = gh.merged_from(&branch.0).await else {
+                            continue;
+                        };
+                        answered.push(branch);
+                        if let Some(p) = found {
+                            done.push(crate::git::tidy::Merged {
+                                number: p.number,
+                                branch: p.head_branch,
+                                base: p.base_branch,
+                                head: p.head_sha,
+                            });
+                        }
+                    }
                     Ok(Lists {
+                        done,
+                        answered,
                         prs,
                         issues,
                         default_branch,
@@ -361,6 +387,10 @@ impl Tab {
                         new.extend(l.merged);
                         fresh = new.clone();
                         notify::add(&mut g.notices, new);
+                        g.merged
+                            .retain(|m| !l.done.iter().any(|d| d.branch == m.branch));
+                        g.merged.extend(l.done);
+                        g.answered(l.answered);
                         g.prs = l.prs;
                         g.issues = l.issues;
                         g.head_runs = l.runs;
@@ -376,7 +406,7 @@ impl Tab {
                         }
                         Problem::SignedOut => g.availability = Some(Availability::SignedOut),
                         Problem::Missing => g.availability = Some(Availability::Missing),
-                        Problem::Other(t) => g.error = Some(t),
+                        Problem::Other(t) => g.read_failed(Instant::now(), t),
                     },
                 }
                 this.request_login_pictures(cx);
@@ -525,6 +555,7 @@ impl Tab {
             unfolded: Default::default(),
             runs: Vec::new(),
             merge_methods: Vec::new(),
+            behind: None,
         });
         self.load_pr(gh, number, cx);
         self.load_forge_meta(cx);
@@ -562,7 +593,12 @@ impl Tab {
                 } else {
                     Vec::new()
                 };
-                Ok::<_, GitError>((detail, checks, comments, timeline, (runs, methods)))
+                let behind = match detail.state == forge_api::state::OPEN {
+                    true => gh.behind(&detail).await.ok().flatten(),
+                    false => None,
+                };
+                let extra = (runs, methods, behind);
+                Ok::<_, GitError>((detail, checks, comments, timeline, extra))
             }
             .await;
             let result = match result {
@@ -585,7 +621,8 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files, comments, timeline, (runs, methods))) => {
+                    Ok((detail, checks, files, comments, timeline, (runs, methods, behind))) => {
+                        view.behind = behind;
                         view.runs = runs;
                         view.merge_methods = methods;
                         view.comments = comments;

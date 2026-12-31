@@ -25,7 +25,7 @@ pub fn scan(text: &str) -> Option<&'static str> {
     text.lines().find_map(scan_line)
 }
 
-fn scan_line(line: &str) -> Option<&'static str> {
+pub(crate) fn scan_line(line: &str) -> Option<&'static str> {
     if line.contains("-----BEGIN") && line.contains("PRIVATE KEY-----") {
         return Some("private key");
     }

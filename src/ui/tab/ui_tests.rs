@@ -1004,6 +1004,7 @@ fn the_pull_request_and_issue_views_draw_and_switch_tabs(cx: &mut TestAppContext
                 unfolded: Default::default(),
                 runs: Vec::new(),
                 merge_methods: Vec::new(),
+                behind: Some(3),
             });
             cx.notify();
         })
@@ -1011,6 +1012,10 @@ fn the_pull_request_and_issue_views_draw_and_switch_tabs(cx: &mut TestAppContext
     h.settle(cx);
     h.with(cx, |window, _| {
         assert!(window.try_find("pr-more").is_some(), "the actions drew");
+        assert!(
+            window.try_find("pr-update").is_some(),
+            "it is behind its base"
+        );
         assert!(
             window.try_find("comment-send").is_some(),
             "the conversation drew to its end"

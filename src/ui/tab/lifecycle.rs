@@ -182,7 +182,8 @@ impl Tab {
             .push(cx.observe_global::<app_state::AppState>(|this, cx| {
                 let s = app_state::settings(cx);
                 if *s != this.settings {
-                    let interval = s.fetch_interval_minutes != this.settings.fetch_interval_minutes;
+                    let interval =
+                        s.background_fetch_minutes != this.settings.background_fetch_minutes;
                     // A changed provider override re-reads which forge each remote is on.
                     let refs = s.show_private_refs != this.settings.show_private_refs
                         || s.forge_hosts != this.settings.forge_hosts;

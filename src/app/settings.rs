@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 const MAX_RECENT: usize = 50;
+/// How often the tab in front looks for new commits (maintainer, 2026-12-31: on, and oftener than
+/// every 10 minutes).
+pub const DEFAULT_FETCH_MINUTES: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,8 +43,13 @@ pub struct Settings {
     pub repos_folder: Option<PathBuf>,
     /// How Pull integrates the upstream: `"ff-if-possible"` (default), `"ff-only"` or `"rebase"`.
     pub pull_mode: crate::git::branch_ops::PullMode,
-    /// Minutes between background fetches of every remote; `0` (the default) turns it off.
-    pub fetch_interval_minutes: u32,
+    /// Minutes between background fetches of the tab in front ([`DEFAULT_FETCH_MINUTES`] unless
+    /// chosen); `0` turns them off.
+    pub background_fetch_minutes: u32,
+    /// Its name until 0.1.16, when it was off unless chosen. Every settings file holds it, so its
+    /// `0` never says whether the user chose that; only a number is carried over ([`Self::migrated`]).
+    #[serde(skip_serializing)]
+    pub fetch_interval_minutes: Option<u32>,
     /// Repositories pinned to the top of the welcome screen and the repository switcher.
     pub pinned: Vec<PathBuf>,
     /// The interface font; `None` keeps the theme's own.
@@ -194,6 +202,10 @@ pub struct RepoPrefs {
     pub pinned_branch: Option<String>,
     /// The GitHub account gh uses for this repository (D15); `None` is gh's own active account.
     pub gh_account: Option<GhAccount>,
+    /// Committing straight to the main branch is how this repository is worked on: not asked.
+    pub main_commits_ok: bool,
+    /// Merged branches the user chose not to tidy up, as `<branch> <commit>`.
+    pub tidy_dismissed: Vec<String>,
     /// The optional GitHub sign-in offer after a successful git push was shown.
     pub push_signin_offered: bool,
     /// Left panel sections the user closed (`local`, `remote`, `tags`, ...).
@@ -269,7 +281,8 @@ impl Default for Settings {
             recent: Vec::new(),
             repos_folder: None,
             pull_mode: Default::default(),
-            fetch_interval_minutes: 0,
+            background_fetch_minutes: DEFAULT_FETCH_MINUTES,
+            fetch_interval_minutes: None,
             pinned: Vec::new(),
             ui_font: None,
             mono_font: None,
@@ -552,10 +565,12 @@ impl Settings {
     /// A missing or unreadable file gives defaults; a broken file is logged, never fatal.
     pub fn load_from(file: &Path) -> Self {
         match std::fs::read_to_string(file) {
-            Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
-                tracing::warn!("ignoring unreadable settings {}: {e}", file.display());
-                Self::default()
-            }),
+            Ok(text) => toml::from_str(&text)
+                .map(Self::migrated)
+                .unwrap_or_else(|e| {
+                    tracing::warn!("ignoring unreadable settings {}: {e}", file.display());
+                    Self::default()
+                }),
             Err(_) => Self::default(),
         }
     }
@@ -563,7 +578,17 @@ impl Settings {
     /// The file's settings, or `None` when it is missing or cannot be read (so a merge never
     /// takes "everything at its default" from a file that is not there).
     pub fn read_file(file: &Path) -> Option<Self> {
-        toml::from_str(&std::fs::read_to_string(file).ok()?).ok()
+        toml::from_str(&std::fs::read_to_string(file).ok()?)
+            .ok()
+            .map(Self::migrated)
+    }
+
+    /// Takes over what an older version kept under another name.
+    fn migrated(mut self) -> Self {
+        if let Some(minutes) = self.fetch_interval_minutes.take().filter(|m| *m > 0) {
+            self.background_fetch_minutes = minutes;
+        }
+        self
     }
 
     pub fn save(&self) {
@@ -792,7 +817,7 @@ fetch_interval_minutes = 5
         assert!(s.no_avatars);
         assert_eq!(s.theme, ThemeChoice::Light);
         assert_eq!(s.recent.len(), 2);
-        assert_eq!(s.fetch_interval_minutes, 5);
+        assert_eq!(s.clone().migrated().background_fetch_minutes, 5);
         assert_eq!(s.ui_scale, DEFAULT_SCALE);
         assert!(s.restore_session);
         assert!(s.pinned.is_empty());
@@ -805,6 +830,23 @@ fetch_interval_minutes = 5
         // A phase 1 file with only the recent list.
         let s: Settings = toml::from_str("recent = []").unwrap();
         assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn background_fetching_comes_on_and_a_chosen_number_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("settings.toml");
+        for (text, minutes) in [
+            ("fetch_interval_minutes = 0", DEFAULT_FETCH_MINUTES),
+            ("fetch_interval_minutes = 15", 15),
+            ("background_fetch_minutes = 0", 0),
+        ] {
+            std::fs::write(&f, text).unwrap();
+            let s = Settings::load_from(&f);
+            assert_eq!(s.background_fetch_minutes, minutes, "{text}");
+            s.save_to(&f).unwrap();
+            assert_eq!(Settings::read_file(&f), Some(s), "{text}");
+        }
     }
 
     #[test]

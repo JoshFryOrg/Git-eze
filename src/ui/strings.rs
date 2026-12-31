@@ -54,6 +54,7 @@ impl crate::app::i18n::Slot for gpui_kit::SharedString {
 pub const APP_NAME: Text = Text::new("app-name");
 pub const OPEN_REPO: Text = Text::new("open-repo");
 pub const OPEN_PROMPT: Text = Text::new("open-prompt");
+pub const GH_OFFLINE: Text = Text::new("gh-offline");
 pub const RECENT: Text = Text::new("recent");
 pub const REPOS_FOLDER_CHOOSE: Text = Text::new("repos-folder-choose");
 pub const REPOS_FOLDER_CHANGE: Text = Text::new("repos-folder-change");

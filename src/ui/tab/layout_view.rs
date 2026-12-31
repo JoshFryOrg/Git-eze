@@ -273,6 +273,7 @@ impl Tab {
             .child(self.render_history_banners(cx))
             .children(self.render_bisect_banner(cx))
             .children(self.render_lfs_banner(cx))
+            .children(self.render_tidy_banner(cx))
             .child(
                 div()
                     .flex_1()

@@ -379,6 +379,26 @@ impl Tab {
                     .child(crate::msg!("pr-from-fork-both")),
             );
         }
+        if let Some(n) = view.behind.filter(|n| *n > 0) {
+            let number = d.number;
+            branches =
+                branches
+                    .child(div().flex_none().text_xs().text_color(theme.warning).child(
+                        crate::msg!("pr-behind", count = n, base = d.base_branch.clone()),
+                    ))
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::secondary("pr-update", crate::ui::button::Size::Small)
+                            .label(s::PR_UPDATE_BRANCH)
+                            .tooltip(crate::msg!("pr-update-tip", base = d.base_branch.clone()))
+                            .disabled(self.busy)
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.gh_action(w, cx, s::PR_UPDATED.into(), move |gh| async move {
+                                    gh.update_branch(number).await
+                                })
+                            })),
+                        !self.busy,
+                    ));
+        }
         // One strip of facts; empty groups are hidden.
         let mut facts = div().flex().flex_wrap().items_center().gap_x_3().gap_y_1();
         let mut reviewers: Vec<AnyElement> = Vec::new();
