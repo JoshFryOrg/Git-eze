@@ -311,6 +311,7 @@ pub const TIDY_NOT_NOW: Text = Text::new("tidy-not-now");
 pub const TIDY_TITLE: Text = Text::new("tidy-title");
 pub const TIDY_OK: Text = Text::new("tidy-ok");
 pub const TIDYING: Text = Text::new("tidying");
+pub const TIDY_UNSAVED: Text = Text::new("tidy-stop-unsaved");
 pub const TIDY_COMMITS: Text = Text::new("tidy-stop-commits");
 
 /// On a branch, and on Push, when it syncs with `upstream`, whose name is not its own.

@@ -49,8 +49,16 @@ pub struct Plan {
     pub worktree: Option<PathBuf>,
     /// The branch is checked out in the main folder, which moves to the base.
     pub switch: bool,
-    /// Its copy still on the server, to delete: (remote, branch).
-    pub remote: Option<(String, String)>,
+    /// Its copy still on the server, to delete.
+    pub remote: Option<ServerCopy>,
+}
+
+/// A branch on a server, at the commit found to be merged. Only that commit may be deleted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerCopy {
+    pub remote: String,
+    pub branch: String,
+    pub tip: String,
 }
 
 /// Why nothing is touched.
@@ -137,9 +145,11 @@ impl Repo {
                 Some((there.target.clone(), at))
             });
         let remote = match copy {
-            Some((tip, (r, b))) if self.all_merged(&tip, &merged.head).await => {
-                Some((r.to_string(), b.to_string()))
-            }
+            Some((tip, (r, b))) if self.all_merged(&tip, &merged.head).await => Some(ServerCopy {
+                remote: r.to_string(),
+                branch: b.to_string(),
+                tip,
+            }),
             _ => None,
         };
         Ok(Ok(Plan {
@@ -193,36 +203,34 @@ impl Repo {
 
     /// Whether the branch `plan` said would go is still on the server, as last fetched.
     async fn has_copy(&self, plan: &Plan) -> Result<bool, GitError> {
-        let Some((remote, name)) = &plan.remote else {
+        let Some(copy) = &plan.remote else {
             return Ok(false);
         };
-        let full = format!("{remote}/{name}");
+        let full = format!("{}/{}", copy.remote, copy.branch);
         let refs = self.refs().await?;
         Ok(refs
             .iter()
             .any(|r| r.kind == RefKind::Remote && r.name == full))
     }
 
-    /// Deletes a branch on its server, only while it is still at the commit read here: the server
-    /// refuses when somebody pushed to it since.
-    async fn delete_copy(
-        &self,
-        (remote, name): &(String, String),
-        progress: &Progress,
-    ) -> Result<(), GitError> {
-        let known = format!("refs/remotes/{remote}/{name}");
-        let read = ["rev-parse", "--verify", &known];
-        let tip = self.git.run_async(read, Mode::Background).await?;
-        let tip = String::from_utf8_lossy(&tip).trim().to_string();
-        let kept = format!("remotes/{remote}/{name}");
-        self.backup("delete-remote-branch", &known, &kept).await?;
+    /// Deletes a branch on its server, only while it is at the commit that was checked. That id is
+    /// carried here, never read again: any fetch in between moves what is known locally, and the
+    /// server would then be told to delete work nobody looked at.
+    async fn delete_copy(&self, copy: &ServerCopy, progress: &Progress) -> Result<(), GitError> {
+        let ServerCopy {
+            remote,
+            branch,
+            tip,
+        } = copy;
+        let kept = format!("remotes/{remote}/{branch}");
+        self.backup("delete-remote-branch", tip, &kept).await?;
         let args = [
             "push".to_string(),
             "--progress".into(),
-            format!("--force-with-lease=refs/heads/{name}:{tip}"),
+            format!("--force-with-lease=refs/heads/{branch}:{tip}"),
             "--end-of-options".into(),
             remote.clone(),
-            format!(":refs/heads/{name}"),
+            format!(":refs/heads/{branch}"),
         ];
         self.git
             .run_streaming_async(args, Mode::User, progress)

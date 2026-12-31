@@ -466,6 +466,18 @@ pub fn choose_repos_folder(cx: &mut App) {
     .detach();
 }
 
+/// Whether a tab on `root`, but for `except` (one being updated cannot be read), has edits in its
+/// editor that are not saved.
+pub fn unsaved_edits(root: &Path, except: Option<EntityId>, cx: &App) -> bool {
+    cx.global::<AppState>()
+        .hub
+        .views(root)
+        .into_iter()
+        .filter(|v| Some(v.entity_id()) != except)
+        .filter_map(|v| v.upgrade())
+        .any(|t| t.read(cx).editor_dirty())
+}
+
 /// Tells every view of `root` but `except` that the repository changed (a write in one window).
 pub fn repo_changed(root: PathBuf, except: Option<EntityId>, cx: &mut App) {
     let views = cx.global::<AppState>().hub.views(&root);
@@ -723,14 +735,17 @@ pub fn show_landing(
 
 /// Closes every tab, in every window, that shows the repository at `root`: its folder is gone
 /// (a removed worktree), and a tab left on it could only show "could not start git".
-pub fn close_repo_tabs(root: &Path, cx: &mut App) {
+///
+/// `moving` is a tab already on its way to another folder, which stays; so does one with edits
+/// in its editor that are not saved, so they still can be.
+pub fn close_repo_tabs(root: &Path, moving: Option<EntityId>, cx: &mut App) {
     let shells = cx.global::<AppState>().shells.clone();
     for (handle, shell) in shells {
         let Some(shell) = shell.upgrade() else {
             continue;
         };
         let _ = handle.update(cx, |_, window, cx| {
-            shell.update(cx, |s, cx| s.close_repo(root, window, cx));
+            shell.update(cx, |s, cx| s.close_repo(root, moving, window, cx));
         });
     }
 }

@@ -1176,6 +1176,7 @@ tidy-stop-changes = { $count ->
     [one] { $branch } has 1 uncommitted file, so nothing was touched.
    *[other] { $branch } has { $count } uncommitted files, so nothing was touched.
 }
+tidy-stop-unsaved = A file open in the editor has changes that aren't saved. Save or close it first; nothing was touched.
 tidy-stop-commits = This branch has commits that weren't merged, so nothing was touched.
 tidy-stop-base = { $base } is open in another worktree, so this folder can't switch to it. Nothing was touched.
 err-other-name = Not pushed: this branch syncs with one of a different name on the server. Choose where it should sync, then push again.

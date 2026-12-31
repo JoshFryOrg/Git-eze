@@ -1,5 +1,7 @@
 //! UI tests of what follows a merge and comes before a commit.
 
+use std::path::{Path, PathBuf};
+
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt;
 
@@ -8,34 +10,44 @@ use crate::app::settings::ThemeChoice;
 use crate::git::repo::testutil::git;
 use crate::git::tidy::Merged;
 use crate::git::worktree::same_path;
-use crate::ui::test_harness::Harness;
+use crate::ui::strings as s;
+use crate::ui::test_harness::{self, Harness};
 
-/// A worktree whose branch was merged: the line above the graph asks, and the tab ends in the
-/// main folder with the branch and the folder gone. "Not now" is remembered.
-#[gpui_kit::test]
-fn a_merged_worktree_is_tidied_from_its_own_tab(cx: &mut TestAppContext) {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = small_repo(tmp.path(), "repo");
-    git(&dir, &["clone", "-q", "--bare", ".", "../server.git"]);
-    git(&dir, &["remote", "add", "origin", "../server.git"]);
-    git(&dir, &["push", "-q", "-u", "origin", "main"]);
+/// A repository and a worktree of it whose branch `fix` is merged into `main` on the server.
+fn merged_worktree(tmp: &Path) -> (PathBuf, PathBuf, Merged) {
+    let dir = with_server(tmp);
     git(&dir, &["worktree", "add", "-q", "-b", "fix", "../fix"]);
-    let side = tmp.path().join("fix");
+    let side = tmp.join("fix");
     git(&side, &["commit", "-q", "--allow-empty", "-m", "fix it"]);
     git(&side, &["push", "-q", "-u", "origin", "fix"]);
     git(&side, &["push", "-q", "origin", "fix:main"]);
-    let h = open_repo(cx, &side, ThemeChoice::Dark);
-    let tab = h.tab(cx, 0);
     let merged = Merged {
         number: 7,
         branch: "fix".into(),
         base: "main".into(),
         head: git(&side, &["rev-parse", "HEAD"]).trim().into(),
     };
-    tab.update(cx, |t, cx| {
+    (dir, side, merged)
+}
+
+/// Tells the tab at `ix` of the merge, as a read of the provider would.
+fn tell(h: &Harness, cx: &mut TestAppContext, ix: usize, merged: Merged) {
+    h.tab(cx, ix).update(cx, |t, cx| {
         t.repo.as_mut().unwrap().github.merged.push(merged);
         cx.notify();
     });
+    h.settle(cx);
+}
+
+/// A worktree whose branch was merged: the line above the graph asks, and that same tab ends in
+/// the main folder with the branch and the worktree gone.
+#[gpui_kit::test]
+fn a_merged_worktree_is_tidied_from_its_own_tab(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, side, merged) = merged_worktree(tmp.path());
+    let h = open_repo(cx, &side, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tell(&h, cx, 0, merged);
     h.settle(cx);
     h.with(cx, |w, cx| w.click("tidy-up", cx));
     h.settle(cx);
@@ -51,7 +63,48 @@ fn a_merged_worktree_is_tidied_from_its_own_tab(cx: &mut TestAppContext) {
         assert!(same_path(&t.root().unwrap(), &dir), "{:?}", t.root());
     });
     assert_eq!(h.tab_count(cx), 1);
+    assert_eq!(h.tab(cx, 0), tab, "moved, not closed and replaced");
     h.with(cx, |w, _| assert!(w.try_find("tidy-up").is_none()));
+}
+
+/// Edits not saved in a tab on the worktree stop it, wherever it is asked from: git cannot see
+/// them. Saved or closed, it goes, and that tab with it.
+#[gpui_kit::test]
+fn unsaved_edits_in_the_worktree_stop_the_tidying(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, side, merged) = merged_worktree(tmp.path());
+    let h = test_harness::open(cx, vec![side.clone(), dir.clone()], ThemeChoice::Dark);
+    let editing = h.tab(cx, 0);
+    h.with(cx, |w, cx| {
+        editing.update(cx, |t, cx| t.edit_file("a.txt".into(), w, cx))
+    });
+    h.settle(cx);
+    h.with(cx, |w, cx| w.input("typed", cx));
+    h.settle(cx);
+    assert!(editing.read_with(cx, |t, _| t.editor_dirty()));
+    let main = h.tab(cx, 1);
+    let ask = |cx: &mut TestAppContext| {
+        h.with(cx, |w, cx| {
+            main.update(cx, |t, cx| t.ask_tidy(merged.clone(), w, cx))
+        });
+        h.settle(cx);
+    };
+    ask(cx);
+    assert!(!dialog_open(&h, cx));
+    main.read_with(cx, |t, _| {
+        assert_eq!(t.op_notice.as_deref(), Some(s::TIDY_UNSAVED.get()))
+    });
+    assert!(side.exists());
+
+    editing.update(cx, |t, cx| t.reload_editor(true, cx));
+    h.settle(cx);
+    assert!(!editing.read_with(cx, |t, _| t.editor_dirty()));
+    ask(cx);
+    press(&h, cx, "ask-ok");
+    h.settle(cx);
+    assert!(!side.exists());
+    assert_eq!(h.tab_count(cx), 1);
+    assert_eq!(h.tab(cx, 0), main);
 }
 
 /// Types `summary` and commits what is staged, or everything.
@@ -72,7 +125,7 @@ fn press(h: &Harness, cx: &mut TestAppContext, id: &'static str) {
     h.settle(cx);
 }
 
-fn with_server(tmp: &std::path::Path) -> std::path::PathBuf {
+fn with_server(tmp: &Path) -> PathBuf {
     let dir = small_repo(tmp, "repo");
     git(&dir, &["clone", "-q", "--bare", ".", "../server.git"]);
     git(&dir, &["remote", "add", "origin", "../server.git"]);
@@ -158,4 +211,26 @@ fn a_risky_file_can_be_ignored_or_committed_anyway(cx: &mut TestAppContext) {
     commit(&h, cx, "three", true);
     press(&h, cx, "risky-anyway");
     assert!(files().contains("dump.bak"));
+}
+
+/// The worktree open in two tabs (a session can hold that): the one asked moves to the main
+/// folder, the other closes rather than staying on a folder that is gone.
+#[gpui_kit::test]
+fn a_second_tab_on_the_removed_worktree_closes(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, side, merged) = merged_worktree(tmp.path());
+    let h = test_harness::open(cx, vec![side.clone(), side.clone()], ThemeChoice::Dark);
+    assert_eq!(h.tab_count(cx), 2);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| t.ask_tidy(merged, w, cx))
+    });
+    h.settle(cx);
+    press(&h, cx, "ask-ok");
+    h.settle(cx);
+    assert!(!side.exists());
+    assert_eq!(h.tab_count(cx), 1);
+    assert_eq!(h.tab(cx, 0), tab);
+    let root = tab.read_with(cx, |t, _| t.root().unwrap());
+    assert!(same_path(&root, &dir), "{root:?}");
 }

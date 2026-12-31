@@ -37,7 +37,7 @@ fn steps(plan: &Plan) -> String {
         ));
     }
     lines.push(match &plan.remote {
-        Some((remote, _)) => crate::msg!("tidy-do-both", branch, remote = remote.clone()),
+        Some(copy) => crate::msg!("tidy-do-both", branch, remote = copy.remote.clone()),
         None => crate::msg!("tidy-do-branch", branch),
     });
     let lines: String = lines.iter().map(|l| format!("\n•  {l}")).collect();
@@ -126,6 +126,9 @@ impl Tab {
             let plan = repo.tidy_plan(&merged).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match plan {
+                    Ok(Ok(plan)) if this.unsaved_in(&plan, cx) => {
+                        this.op_notice = Some(s::TIDY_UNSAVED.into());
+                    }
                     Ok(Ok(plan)) => {
                         let text = steps(&plan);
                         this.confirm_as(
@@ -146,7 +149,21 @@ impl Tab {
         .detach();
     }
 
+    /// Whether an editor in a tab on a folder `plan` changes has edits not saved yet: git cannot
+    /// see those, and they would go with the folder.
+    fn unsaved_in(&self, plan: &Plan, cx: &App) -> bool {
+        let folder = plan.worktree.as_ref().unwrap_or(&plan.main);
+        let here = self.root().is_some_and(|r| same_path(&r, folder));
+        (here && self.editor_dirty()) || app_state::unsaved_edits(folder, Some(self.id), cx)
+    }
+
     fn tidy(&mut self, plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
+        // Again: they may have been typed while the question was up.
+        if self.unsaved_in(&plan, cx) {
+            self.op_notice = Some(s::TIDY_UNSAVED.into());
+            cx.notify();
+            return;
+        }
         let done = Arc::new(std::sync::Mutex::new(Tidied::default()));
         let (told, job) = (done.clone(), plan.clone());
         self.run_long_full(
@@ -187,17 +204,20 @@ impl Tab {
     }
 
     /// The worktree `folder` is gone: a tab that showed it goes to the main folder, or closes
-    /// when another tab shows that already.
+    /// when another tab shows that already. One with edits typed meanwhile stays, to save them.
     fn leave_removed(&mut self, folder: PathBuf, main: PathBuf, cx: &mut Context<Self>) {
         let here = self.root().is_some_and(|r| same_path(&r, &folder));
         let open = app_state::open_repos(cx)
             .iter()
             .any(|r| same_path(r, &main));
-        if here && !open {
+        let moves = here && !open;
+        if moves && !self.editor_dirty() {
             self.switch_to_worktree(main, cx);
         }
+        // While it opens the main folder this tab still counts as showing the one removed.
+        let moving = moves.then_some(self.id);
         cx.defer(move |cx| {
-            app_state::close_repo_tabs(&folder, cx);
+            app_state::close_repo_tabs(&folder, moving, cx);
             app_state::update_settings(cx, |s| s.forget_repo(&folder));
         });
     }
