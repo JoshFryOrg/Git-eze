@@ -68,6 +68,28 @@ pub fn pr_merged_from(repo: &str, branch: &str) -> Vec<String> {
     ])
 }
 
+/// How many commits `base` has that the commit `head` does not, as a bare number.
+pub fn behind(repo: &str, base: &str, head: &str) -> Vec<String> {
+    // The branch is one part of the address: its slashes and marks are written as codes.
+    let base: String = base
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect();
+    v(&[
+        "api",
+        &format!("repos/{repo}/compare/{base}...{head}?per_page=1"),
+        "--jq",
+        ".behind_by",
+    ])
+}
+
+pub fn pr_update_branch(repo: &str, number: u64) -> Vec<String> {
+    v(&["pr", "update-branch", &number.to_string(), "-R", repo])
+}
+
 pub fn pr_view(repo: &str, number: u64) -> Vec<String> {
     v(&[
         "pr",
@@ -500,6 +522,19 @@ pub fn add_review_comment(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_branch_is_compared_and_updated_by_number() {
+        assert_eq!(
+            behind("o/r", "team/next#1", "abc")[1],
+            "repos/o/r/compare/team%2Fnext%231...abc?per_page=1"
+        );
+        assert_eq!(
+            pr_update_branch("o/r", 7),
+            ["pr", "update-branch", "7", "-R", "o/r"]
+        );
+        assert!(pr_merged_from("o/r", "-x").contains(&"--head=-x".to_string()));
+    }
 
     #[test]
     fn merge_settings_ask_for_the_three_switches() {

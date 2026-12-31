@@ -69,6 +69,8 @@ pub(super) struct PrView {
     pub runs: Vec<Run>,
     /// The ways the repository allows merging (the merge dialog offers only these).
     pub merge_methods: Vec<MergeMethod>,
+    /// How many commits of its base an open one does not have, where it can be brought up to date.
+    pub behind: Option<u64>,
 }
 
 /// What one background read found.
@@ -544,6 +546,7 @@ impl Tab {
             unfolded: Default::default(),
             runs: Vec::new(),
             merge_methods: Vec::new(),
+            behind: None,
         });
         self.load_pr(gh, number, cx);
         self.load_forge_meta(cx);
@@ -581,7 +584,12 @@ impl Tab {
                 } else {
                     Vec::new()
                 };
-                Ok::<_, GitError>((detail, checks, comments, timeline, (runs, methods)))
+                let behind = match detail.state == forge_api::state::OPEN {
+                    true => gh.behind(&detail).await.ok().flatten(),
+                    false => None,
+                };
+                let extra = (runs, methods, behind);
+                Ok::<_, GitError>((detail, checks, comments, timeline, extra))
             }
             .await;
             let result = match result {
@@ -604,7 +612,8 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files, comments, timeline, (runs, methods))) => {
+                    Ok((detail, checks, files, comments, timeline, (runs, methods, behind))) => {
+                        view.behind = behind;
                         view.runs = runs;
                         view.merge_methods = methods;
                         view.comments = comments;

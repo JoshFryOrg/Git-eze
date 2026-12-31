@@ -1126,6 +1126,13 @@ tok-refused-issue = Changing issues
 tok-refused-other = GitHub refused this change for want of a token permission.
 err-no-remote = This repository isn't connected to a server yet. Publish it first.
 err-not-on-server = This branch isn't on the server, so there's nothing to pull. Push to put it there.
+pr-behind = { $count ->
+    [one] 1 commit behind { $base }
+   *[other] { $count } commits behind { $base }
+}
+pr-update-branch = Update branch
+pr-update-tip = Brings { $base } into this branch on the server. Its checks run again.
+pr-updated = The branch is up to date. Pull to have it here too.
 risky-title = Check these before you commit
 risky-body = Once pushed, a file stays in the history even if you delete it later.
 risky-ignore = Ignore and commit the rest

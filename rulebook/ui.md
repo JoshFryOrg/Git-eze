@@ -129,6 +129,17 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   tooltip names it (`ref_labels::syncs_with_other_name`; maintainer, 2026-12-31). Reason: work could be pushed to
   the wrong branch. Pull on a branch with no place to sync links it to the remote's branch of the same name first
   (`Repo::pull`), and one the server lacks offers Push.
+- **New commits are looked for in the background, and being offline is never an error on screen** (maintainer,
+  2026-12-31): every 2 minutes for the tab in front, a fifth as often for the others (`schedule_background_fetch`).
+  Such a fetch opens no sign-in window (`Mode::Background`) and says nothing when it fails; the pull request lists keep
+  what was read, with one grey line (`GithubState::read_failed`). Reason: laptops lose their network all the time.
+- **After a merge the app offers to tidy up, never does it by itself** (`ui::tab::tidy`, `git::tidy`; maintainer,
+  2026-12-31): to whichever branch it was merged into. It stops when anything unmerged or uncommitted would go, and
+  never offers a branch people keep (`is_long_lived`).
+- **Two questions can come before a commit** (`ui::tab::precommit`; maintainer, 2026-12-31): files that look like a
+  mistake (`git::risky`, each kind chosen by the maintainer), with ignoring them offered, and a commit to `main`,
+  `master` or the default branch, not `develop` unless it is the default. Both can be overruled. Keep them rare: a
+  warning that is usually wrong teaches people to click through it.
 - **Publishing asks whose the repository is** (the account, or an organisation it may add to) **and for an optional
   description** (`ui::tab::publish`; maintainer, 2026-12-31).
 - **A new repository starts with a README and a first commit** unless unticked, on `main` unless the user's own

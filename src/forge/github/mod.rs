@@ -247,6 +247,21 @@ impl crate::forge::Forge for Gh {
         Box::pin(async move { self.act(args::pr_ready(&self.repo, number, draft)).await })
     }
 
+    fn behind<'a>(
+        &'a self,
+        cr: &'a crate::forge::ChangeRequestDetail,
+    ) -> crate::forge::ForgeFuture<'a, Option<u64>> {
+        Box::pin(async move {
+            let args = args::behind(&self.repo, &cr.base_branch, &cr.head_sha);
+            let out = self.read(args).await?;
+            Ok(String::from_utf8_lossy(&out).trim().parse().ok())
+        })
+    }
+
+    fn update_branch(&self, number: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::pr_update_branch(&self.repo, number)).await })
+    }
+
     fn comment<'a>(&'a self, number: u64, body: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
         Box::pin(async move {
             let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;

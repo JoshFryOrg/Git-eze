@@ -270,6 +270,9 @@ pub const ERR_NO_REMOTE: Text = Text::new("err-no-remote");
 pub const ERR_NOT_ON_SERVER: Text = Text::new("err-not-on-server");
 pub const ERR_OTHER_NAME: Text = Text::new("err-other-name");
 
+pub const PR_UPDATE_BRANCH: Text = Text::new("pr-update-branch");
+pub const PR_UPDATED: Text = Text::new("pr-updated");
+
 // Before a commit (`ui::tab::precommit`).
 pub const RISKY_TITLE: Text = Text::new("risky-title");
 pub const RISKY_BODY: Text = Text::new("risky-body");
