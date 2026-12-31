@@ -773,8 +773,9 @@ impl Repo {
     }
 
     /// Links the current branch to the default remote's branch of the same name when it syncs
-    /// with nothing yet, as Push does; without one it is left alone, and git's pull says so.
-    async fn link_to_its_copy(&self) -> Result<(), GitError> {
+    /// with nothing yet, as Push does. One not known here is fetched first: it may have been made on
+    /// the server since. Without one the branch is left alone, and git's pull says so.
+    async fn link_to_its_copy(&self, progress: &Progress) -> Result<(), GitError> {
         let read = |args: Vec<String>| async move {
             let out = self.git.run_async(args, Mode::Background).await?;
             Ok::<_, GitError>(String::from_utf8_lossy(&out).trim().to_string())
@@ -797,17 +798,26 @@ impl Repo {
         let copy = format!("{remote}/{branch}");
         let full = format!("refs/remotes/{copy}");
         // A pattern also matches what is under it, so the name is compared.
-        let found = read(refs("%(refname)", full.clone())).await?;
-        if found.lines().any(|l| l == full) {
-            self.set_upstream(&branch, &copy).await?;
+        let known = || async {
+            let found = read(refs("%(refname)", full.clone())).await?;
+            Ok::<_, GitError>(found.lines().any(|l| l == full))
+        };
+        if !known().await? {
+            let fetch = ["fetch", "--progress", "--", &remote];
+            self.git
+                .run_streaming_async(fetch, Mode::User, progress)
+                .await?;
+            if !known().await? {
+                return Ok(());
+            }
         }
-        Ok(())
+        self.set_upstream(&branch, &copy).await
     }
 
     /// Pulls the current branch, first linking one that syncs with nothing to the branch of the
     /// same name on the remote (maintainer, 2026-12-31: Pull on such a `main` only failed).
     pub async fn pull(&self, how: PullMode, progress: &Progress) -> Result<(), GitError> {
-        self.link_to_its_copy().await?;
+        self.link_to_its_copy(progress).await?;
         self.git
             .run_streaming_async(how.args().iter().copied(), Mode::User, progress)
             .await

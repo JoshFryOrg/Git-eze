@@ -848,6 +848,13 @@ fn pull_links_a_branch_to_its_copy_on_the_remote() {
     let upstream = ["rev-parse", "--abbrev-ref", "main@{upstream}"];
     assert_eq!(git(&dir, &upstream).trim(), "origin/main");
 
+    // Made on the server since the last fetch: not known here until the pull looks.
+    git(&dir, &["checkout", "-q", "--no-track", "-b", "later"]);
+    git(&origin, &["checkout", "-q", "-b", "later"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "three"]);
+    pull().unwrap();
+    assert_eq!(git(&dir, &["log", "-1", "--format=%s"]).trim(), "three");
+
     git(&dir, &["checkout", "-q", "--no-track", "-b", "only-here"]);
     let GitError::Failed { stderr, .. } = pull().unwrap_err() else {
         panic!("git refused it");

@@ -8,12 +8,19 @@ use crate::git::runner::{CommandLog, Mode, Runner};
 
 /// The first branch name a new repository gets: `main`, unless the user chose another in their
 /// own git settings. The computer-wide settings are not asked: Git for Windows' installer writes
-/// `master` there for everyone (maintainer, 2026-12-31: "we should default to main").
+/// `master` there for everyone (maintainer, 2026-12-31: "we should default to main"). `--includes`:
+/// asked for one file, git otherwise skips the files it includes.
 pub async fn default_initial_branch(git: &Path, log: &CommandLog) -> String {
     let runner = Runner::new(git, std::env::temp_dir(), log.clone());
     runner
         .run_async(
-            ["config", "--global", "--get", "init.defaultBranch"],
+            [
+                "config",
+                "--global",
+                "--includes",
+                "--get",
+                "init.defaultBranch",
+            ],
             Mode::Background,
         )
         .await
