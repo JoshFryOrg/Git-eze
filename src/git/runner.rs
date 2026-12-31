@@ -1063,10 +1063,13 @@ impl Runner {
         cmd.env(CEILING, ceiling());
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
         if mode == Mode::Background {
-            // Never take index.lock behind the user's own git, and never block on a prompt (git's
-            // or gh's).
+            // Never take index.lock behind the user's own git, and never block on a prompt: git's or
+            // gh's own, a window of Git Credential Manager, or ssh's askpass program.
             cmd.env("GIT_OPTIONAL_LOCKS", "0")
                 .env("GIT_TERMINAL_PROMPT", "0")
+                .env("GCM_INTERACTIVE", "never")
+                .env("GIT_ASKPASS", "")
+                .env("SSH_ASKPASS_REQUIRE", "never")
                 .env("GH_PROMPT_DISABLED", "1");
         }
         #[cfg(windows)]

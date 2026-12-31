@@ -175,6 +175,15 @@ impl Tab {
                         .into_any_element(),
                 );
             }
+            if g.offline {
+                out.push(
+                    clip("gh-offline", s::GH_OFFLINE)
+                        .px_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .into_any_element(),
+                );
+            }
             if let Some(e) = &g.error {
                 out.push(
                     clip("gh-error", e.clone())

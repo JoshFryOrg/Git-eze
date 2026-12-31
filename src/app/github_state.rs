@@ -100,6 +100,10 @@ pub struct GithubState {
     pub loading: bool,
     /// The last read's error in gh's words (the lists keep their older contents).
     pub error: Option<String>,
+    /// The last read did not reach the provider: what is shown stays, said quietly.
+    pub offline: bool,
+    /// After a read that failed, the app does not start another by itself before this.
+    retry_at: Option<Instant>,
     /// GitHub's rate limit was reached: no reads before this.
     pub paused_until: Option<Instant>,
     /// Notifications found by comparing reads (N3b), newest first.
@@ -122,15 +126,17 @@ impl GithubState {
             return false;
         }
         forced
-            || self
-                .updated
-                .is_none_or(|u| now.duration_since(u) >= INTERVAL)
+            || self.retry_at.is_none_or(|t| now >= t)
+                && self
+                    .updated
+                    .is_none_or(|u| now.duration_since(u) >= INTERVAL)
     }
 
     /// A read for notifications may start with no window focused: none running, not paused,
     /// and the last read older than `notify::POLL` (D3).
     pub fn may_poll(&self, now: Instant) -> bool {
         !self.loading
+            && self.retry_at.is_none_or(|t| now >= t)
             && self.paused_until.is_none_or(|t| now >= t)
             && self
                 .updated
@@ -140,6 +146,7 @@ impl GithubState {
     /// The window just gained focus: read again unless the last read is very recent.
     pub fn may_read_on_focus(&self, now: Instant) -> bool {
         !self.loading
+            && self.retry_at.is_none_or(|t| now >= t)
             && self.paused_until.is_none_or(|t| now >= t)
             && self
                 .updated
@@ -149,8 +156,18 @@ impl GithubState {
     pub fn read_ok(&mut self, now: Instant) {
         self.updated = Some(now);
         self.error = None;
+        self.offline = false;
+        self.retry_at = None;
         self.paused_until = None;
         self.backoff = Duration::ZERO;
+    }
+
+    /// A read failed with `text` (the provider's words). One that never reached the provider is no
+    /// error to show: a computer is often offline for a while.
+    pub fn read_failed(&mut self, now: Instant, text: String) {
+        self.offline = crate::git::problem::is_offline(&text);
+        self.error = (!self.offline).then_some(text);
+        self.retry_at = Some(now + INTERVAL);
     }
 
     /// The rate limit was reached: wait twice as long as last time (from one interval, up to
@@ -240,6 +257,27 @@ pub fn issue_tree(issues: &[Issue]) -> Vec<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn being_offline_is_no_error_and_keeps_what_was_read() {
+        let now = Instant::now();
+        let mut g = GithubState::default();
+        g.read_ok(now);
+        let later = now + INTERVAL;
+        g.read_failed(
+            later,
+            "Post: dial tcp: lookup api.github.com: no such host".into(),
+        );
+        assert!(g.offline);
+        assert_eq!(g.error, None);
+        assert!(!g.may_read(later, false), "not again at once");
+        assert!(g.may_read(later, true), "unless asked");
+        assert!(g.may_read(later + INTERVAL, false));
+        g.read_failed(later, "HTTP 500".into());
+        assert_eq!((g.offline, g.error.as_deref()), (false, Some("HTTP 500")));
+        g.read_ok(later);
+        assert_eq!((g.offline, g.error), (false, None));
+    }
+
     #[test]
     fn issue_filters_keep_open_closed_or_mine() {
         use super::{IssueFilter, filter_issues};

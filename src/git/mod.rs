@@ -49,6 +49,7 @@ pub mod stash;
 pub mod status;
 pub mod submodule;
 pub mod switch;
+pub mod tidy;
 pub mod timeline;
 pub mod trailers;
 pub mod why;

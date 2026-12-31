@@ -212,6 +212,13 @@ impl Shell {
             .collect()
     }
 
+    /// Whether the tab with this id is the one in front here.
+    pub fn shows(&self, id: gpui_kit::EntityId) -> bool {
+        self.tabs
+            .get(self.active)
+            .is_some_and(|t| t.entity_id() == id)
+    }
+
     /// The tab in front.
     pub fn active_index(&self) -> usize {
         self.active

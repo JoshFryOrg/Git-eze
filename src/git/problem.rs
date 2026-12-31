@@ -34,6 +34,28 @@ pub enum Problem {
     Locked,
 }
 
+/// Whether `text` (git's words, or a provider program's) says the server could not be reached.
+pub fn is_offline(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    [
+        "could not resolve host",
+        "failed to connect",
+        "could not connect to server",
+        "connection timed out",
+        "connection was reset",
+        "network is unreachable",
+        "no route to host",
+        // gh and the other providers' programs, by way of Go's network code.
+        "error connecting to",
+        "dial tcp",
+        "no such host",
+        "i/o timeout",
+        "tls handshake timeout",
+    ]
+    .iter()
+    .any(|s| text.contains(s))
+}
+
 /// Which [`Problem`] git's `stderr` describes, if any.
 pub fn classify(stderr: &str) -> Option<Problem> {
     let e = stderr.to_ascii_lowercase();
@@ -67,12 +89,7 @@ pub fn classify(stderr: &str) -> Option<Problem> {
         || (has("repository '") && has("' not found"))
     {
         Problem::NotFound
-    } else if has("could not resolve host")
-        || has("failed to connect")
-        || has("could not connect to server")
-        || has("connection timed out")
-        || has("network is unreachable")
-    {
+    } else if is_offline(stderr) {
         Problem::Offline
     } else if has("remote") && has("already exists") {
         Problem::RemoteExists

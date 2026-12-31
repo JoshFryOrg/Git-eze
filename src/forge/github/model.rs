@@ -497,6 +497,8 @@ pub fn parse_auth_login(bytes: &[u8]) -> Result<Option<String>, GitError> {
         active: bool,
         #[serde(default)]
         login: String,
+        #[serde(default)]
+        error: String,
     }
     let s: Status = serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
         what: "gh auth status",
@@ -505,7 +507,12 @@ pub fn parse_auth_login(bytes: &[u8]) -> Result<Option<String>, GitError> {
     Ok(s.hosts.get("github.com").and_then(|accounts| {
         accounts
             .iter()
-            .find(|a| a.active && a.state == "success")
+            // With no network gh cannot check the account and calls it an error or a timeout: that
+            // is not signed out.
+            .find(|a| {
+                let unchecked = a.state == "timeout" || crate::git::problem::is_offline(&a.error);
+                a.active && !a.login.is_empty() && (a.state == "success" || unchecked)
+            })
             .map(|a| a.login.clone())
     }))
 }

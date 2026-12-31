@@ -376,7 +376,7 @@ impl Tab {
                         }
                         Problem::SignedOut => g.availability = Some(Availability::SignedOut),
                         Problem::Missing => g.availability = Some(Availability::Missing),
-                        Problem::Other(t) => g.error = Some(t),
+                        Problem::Other(t) => g.read_failed(Instant::now(), t),
                     },
                 }
                 this.request_login_pictures(cx);

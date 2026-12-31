@@ -27,7 +27,7 @@ mod more;
 mod terminal;
 
 /// The choices for background fetching, in minutes (0 is never).
-const FETCH_CHOICES: [u32; 5] = [0, 5, 15, 30, 60];
+const FETCH_CHOICES: [u32; 6] = [0, 1, 2, 5, 15, 30];
 
 /// The open Settings page: its fields, the chosen group, and which disclosures are open.
 pub(super) struct SettingsPage {
@@ -626,7 +626,7 @@ impl Tab {
                         crate::msg!("set-fetch-every-minutes", minutes = m).into()
                     }
                 };
-                let now = st.fetch_interval_minutes;
+                let now = st.background_fetch_minutes;
                 let mut list: Vec<u32> = FETCH_CHOICES.to_vec();
                 if !list.contains(&now) {
                     list.push(now);
@@ -640,7 +640,7 @@ impl Tab {
                             m == now,
                             Rc::new(move |cx: &mut App| {
                                 app_state::update_settings(cx, move |s| {
-                                    s.fetch_interval_minutes = m
+                                    s.background_fetch_minutes = m
                                 })
                             }),
                         )
