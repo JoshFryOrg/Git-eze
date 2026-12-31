@@ -70,7 +70,12 @@ fn the_folder_moves_to_the_base_and_the_branch_goes_here_and_on_the_server() {
         let plan = repo.tidy_plan(&set.merged).wait().unwrap().unwrap();
         assert!(plan.switch);
         assert_eq!(plan.worktree, None);
-        assert_eq!(plan.remote, Some(("origin".into(), "fix".into())));
+        let copy = plan.remote.clone().unwrap();
+        assert_eq!(
+            (copy.remote.as_str(), copy.branch.as_str()),
+            ("origin", "fix")
+        );
+        assert_eq!(copy.tip, set.merged.head);
         let done = repo.tidy(&plan, &Progress::default()).wait().unwrap();
         assert!(!done.base_left);
         assert_eq!(branches(&set.here), "refs/heads/main\n");
@@ -175,11 +180,11 @@ fn work_pushed_after_the_question_stays_on_the_server() {
     let last = |b: &str| git(&server, &["log", "-1", "--format=%s", b]);
     assert_eq!(last("fix"), "theirs\n");
 
-    // Even when it lands after the last look: the server is told which commit was meant.
-    git(&other, &["commit", "-q", "--allow-empty", "-m", "later"]);
-    git(&other, &["push", "-q", "origin", "fix"]);
-    let copy = ("origin".to_string(), "fix".to_string());
+    // Even when it lands after the last look, and something else fetches it: only the commit that
+    // was checked may be deleted.
+    git(&set.here, &["fetch", "-q"]);
+    let copy = plan.remote.unwrap();
     let deleted = repo.delete_copy(&copy, &Progress::default()).wait();
     assert!(deleted.is_err());
-    assert_eq!(last("fix"), "later\n");
+    assert_eq!(last("fix"), "theirs\n");
 }

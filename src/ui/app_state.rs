@@ -466,6 +466,18 @@ pub fn choose_repos_folder(cx: &mut App) {
     .detach();
 }
 
+/// Whether a tab on `root`, but for `except` (one being updated cannot be read), has edits in its
+/// editor that are not saved.
+pub fn unsaved_edits(root: &Path, except: Option<EntityId>, cx: &App) -> bool {
+    cx.global::<AppState>()
+        .hub
+        .views(root)
+        .into_iter()
+        .filter(|v| Some(v.entity_id()) != except)
+        .filter_map(|v| v.upgrade())
+        .any(|t| t.read(cx).editor_dirty())
+}
+
 /// Tells every view of `root` but `except` that the repository changed (a write in one window).
 pub fn repo_changed(root: PathBuf, except: Option<EntityId>, cx: &mut App) {
     let views = cx.global::<AppState>().hub.views(&root);
