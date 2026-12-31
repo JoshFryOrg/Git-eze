@@ -174,6 +174,8 @@ fn publishing_can_go_to_an_organisation_with_a_description(cx: &mut TestAppConte
     let program = gh.program.clone();
     cx.update(|cx| app_state::update_settings(cx, |s| s.gh_path = Some(program)));
     tab.update(cx, |t, cx| t.settings = app_state::settings(cx).clone());
+    // Not this computer's own accounts: with none, publishing asks to sign in first.
+    cx.update(|cx| cx.global_mut::<app_state::AppState>().gh_accounts = None);
     // Push asks where first, and Enter goes on from there.
     h.with(cx, |w, cx| tab.update(cx, |t, cx| t.push(false, w, cx)));
     h.settle(cx);
@@ -211,6 +213,11 @@ fn enter_goes_on_from_the_sign_in_dialog(cx: &mut TestAppContext) {
     let dir = small_repo(tmp.path(), "repo");
     let h = open_repo(cx, &dir, ThemeChoice::Dark);
     let tab = h.tab(cx, 0);
+    // A gh that is there: without one the first screen's button would install it.
+    let gh = FakeGh::new();
+    let program = gh.program.clone();
+    cx.update(|cx| app_state::update_settings(cx, |s| s.gh_path = Some(program)));
+    tab.update(cx, |t, cx| t.settings = app_state::settings(cx).clone());
     h.with(cx, |w, cx| {
         tab.update(cx, |t, cx| t.open_sign_in(None, w, cx))
     });
