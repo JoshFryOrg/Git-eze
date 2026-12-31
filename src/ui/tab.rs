@@ -50,6 +50,7 @@ mod signing;
 mod stacks;
 mod staging;
 pub(super) mod terminal;
+mod tidy;
 mod timeline;
 mod tools;
 #[cfg(test)]
@@ -62,6 +63,8 @@ mod ui_tests_ease;
 mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_finding;
+#[cfg(test)]
+mod ui_tests_flow;
 #[cfg(test)]
 mod ui_tests_flows;
 #[cfg(test)]

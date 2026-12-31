@@ -202,6 +202,8 @@ pub struct RepoPrefs {
     pub pinned_branch: Option<String>,
     /// The GitHub account gh uses for this repository (D15); `None` is gh's own active account.
     pub gh_account: Option<GhAccount>,
+    /// Merged branches the user chose not to tidy up, as `<branch> <commit>`.
+    pub tidy_dismissed: Vec<String>,
     /// The optional GitHub sign-in offer after a successful git push was shown.
     pub push_signin_offered: bool,
     /// Left panel sections the user closed (`local`, `remote`, `tags`, ...).

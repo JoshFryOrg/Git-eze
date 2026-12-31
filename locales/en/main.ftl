@@ -1126,6 +1126,25 @@ tok-refused-issue = Changing issues
 tok-refused-other = GitHub refused this change for want of a token permission.
 err-no-remote = This repository isn't connected to a server yet. Publish it first.
 err-not-on-server = This branch isn't on the server, so there's nothing to pull. Push to put it there.
+tidy = Tidy up…
+tidy-not-now = Not now
+tidy-title = Tidy up after the merge?
+tidy-ok = Tidy up
+tidying = Tidying up…
+tidy-merged = Pull request #{ $number } was merged into { $base }.
+tidy-do-switch = Switch to { $base } and bring it up to date
+tidy-do-update = Bring { $base } up to date
+tidy-do-folder = Remove the worktree { $folder }
+tidy-do-branch = Delete the branch { $branch } here
+tidy-do-both = Delete the branch { $branch } here and on { $remote }
+tidy-done = Tidied up. { $branch } is gone; its work is in { $base }.
+tidy-done-left = Tidied up, but { $base } was left as it was: it has work of its own or changes in the way.
+tidy-stop-changes = { $count ->
+    [one] { $branch } has 1 uncommitted file, so nothing was touched.
+   *[other] { $branch } has { $count } uncommitted files, so nothing was touched.
+}
+tidy-stop-commits = This branch has commits that weren't merged, so nothing was touched.
+tidy-stop-base = { $base } is open in another worktree, so this folder can't switch to it. Nothing was touched.
 err-other-name = Not pushed: this branch syncs with one of a different name on the server. Choose where it should sync, then push again.
 other-name-tip = Syncs with { $upstream }, which has a different name. To change it, right-click the branch and pick “Choose where it syncs…”
 err-behind = The branch on the server has changes you don't have yet. Pull first, then push again.

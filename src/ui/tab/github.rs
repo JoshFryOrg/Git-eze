@@ -80,6 +80,8 @@ struct GhRead {
 struct Lists {
     /// Change requests of yours that were merged since the last read (N3b).
     merged: Vec<notify::Notice>,
+    /// Branches here found to be merged.
+    done: Vec<crate::git::tidy::Merged>,
     prs: Vec<PullRequest>,
     issues: Vec<forge_api::Issue>,
     default_branch: Option<String>,
@@ -282,6 +284,8 @@ impl Tab {
             .as_ref()
             .and_then(|s| Some((s.branch.head.clone()?, s.branch.oid.clone()?)));
         let need_default = state.github.default_branch.is_none();
+        let refs = state.refs.clone();
+        let ask = state.github.to_ask(&refs);
         // N3b: the own change requests open at the last read, to tell a merge when one leaves.
         let login = state.github.login().unwrap_or("").to_string();
         let mine_open: Vec<PullRequest> = state
@@ -326,7 +330,19 @@ impl Tab {
                             merged.push(m);
                         }
                     }
+                    let mut done = Vec::new();
+                    for branch in &ask {
+                        if let Ok(Some(p)) = gh.merged_from(branch).await {
+                            done.push(crate::git::tidy::Merged {
+                                number: p.number,
+                                branch: p.head_branch,
+                                base: p.base_branch,
+                                head: p.head_sha,
+                            });
+                        }
+                    }
                     Ok(Lists {
+                        done,
                         prs,
                         issues,
                         default_branch,
@@ -361,6 +377,9 @@ impl Tab {
                         new.extend(l.merged);
                         fresh = new.clone();
                         notify::add(&mut g.notices, new);
+                        g.merged
+                            .retain(|m| !l.done.iter().any(|d| d.branch == m.branch));
+                        g.merged.extend(l.done);
                         g.prs = l.prs;
                         g.issues = l.issues;
                         g.head_runs = l.runs;

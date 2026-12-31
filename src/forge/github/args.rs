@@ -51,6 +51,23 @@ pub fn pr_list(repo: &str) -> Vec<String> {
     ])
 }
 
+/// The newest merged pull requests from `branch` (a few, as a fork's branch can share its name).
+pub fn pr_merged_from(repo: &str, branch: &str) -> Vec<String> {
+    v(&[
+        "pr",
+        "list",
+        "-R",
+        repo,
+        "--state",
+        "merged",
+        &format!("--head={branch}"),
+        "--limit",
+        "5",
+        "--json",
+        PR_LIST_FIELDS,
+    ])
+}
+
 pub fn pr_view(repo: &str, number: u64) -> Vec<String> {
     v(&[
         "pr",

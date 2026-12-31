@@ -106,6 +106,10 @@ pub struct GithubState {
     retry_at: Option<Instant>,
     /// GitHub's rate limit was reached: no reads before this.
     pub paused_until: Option<Instant>,
+    /// Branches here whose pull request is merged, to offer tidying up after (`git::tidy`).
+    pub merged: Vec<crate::git::tidy::Merged>,
+    /// The branches asked about already, as they stood ([`GithubState::to_ask`]).
+    asked: std::collections::HashSet<(String, String, bool)>,
     /// Notifications found by comparing reads (N3b), newest first.
     pub notices: Vec<crate::app::notify::Notice>,
     backoff: Duration,
@@ -151,6 +155,28 @@ impl GithubState {
             && self
                 .updated
                 .is_none_or(|u| now.duration_since(u) >= crate::app::notify::ON_FOCUS)
+    }
+
+    /// The local branches worth asking whether they were merged: pushed once, no pull request
+    /// open now, and either checked out or gone from the server. Each is asked about once as it
+    /// stands, a few at a time; one people keep (`develop`) never is.
+    pub fn to_ask(&mut self, refs: &[crate::git::refs::Ref]) -> Vec<String> {
+        use crate::git::refs::RefKind;
+        let open = |b: &str| self.prs.iter().any(|p| p.local_branch() == Some(b));
+        // One with a pull request open is asked about again once that is closed.
+        self.asked.retain(|(b, _, _)| !open(b));
+        let default = self.default_branch.as_deref();
+        let new: Vec<_> = refs
+            .iter()
+            .filter(|r| r.kind == RefKind::Branch && r.upstream.is_some())
+            .filter(|r| (r.is_head || r.gone) && !open(&r.name))
+            .filter(|r| !crate::git::tidy::is_long_lived(&r.name, default))
+            .map(|r| (r.name.clone(), r.target.clone(), r.gone))
+            .filter(|key| !self.asked.contains(key))
+            .take(5)
+            .collect();
+        self.asked.extend(new.iter().cloned());
+        new.into_iter().map(|(name, _, _)| name).collect()
     }
 
     pub fn read_ok(&mut self, now: Instant) {
@@ -257,6 +283,39 @@ pub fn issue_tree(issues: &[Issue]) -> Vec<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn merged_branches_are_asked_about_once_and_kept_ones_never() {
+        let branch = |name: &str, is_head, gone| crate::git::refs::Ref {
+            kind: crate::git::refs::RefKind::Branch,
+            name: name.into(),
+            target: "1".into(),
+            is_head,
+            upstream: Some(format!("origin/{name}")),
+            ahead: 0,
+            behind: 0,
+            gone,
+        };
+        let mut refs = vec![
+            branch("fix", true, false),
+            branch("old", false, true),
+            branch("elsewhere", false, false),
+            branch("develop", false, true),
+            branch("stable", false, true),
+        ];
+        let mut g = GithubState {
+            default_branch: Some("stable".into()),
+            ..Default::default()
+        };
+        assert_eq!(g.to_ask(&refs), ["fix", "old"]);
+        assert!(g.to_ask(&refs).is_empty());
+        refs[0].gone = true;
+        assert_eq!(
+            g.to_ask(&refs),
+            ["fix"],
+            "deleted on the server: likely merged"
+        );
+    }
+
     #[test]
     fn being_offline_is_no_error_and_keeps_what_was_read() {
         let now = Instant::now();

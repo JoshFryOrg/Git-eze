@@ -117,6 +117,20 @@ impl crate::forge::Forge for Gh {
         })
     }
 
+    fn merged_from<'a>(
+        &'a self,
+        branch: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, Option<crate::forge::ChangeRequest>> {
+        Box::pin(async move {
+            let out = self.read(args::pr_merged_from(&self.repo, branch)).await?;
+            let found: Vec<crate::forge::ChangeRequest> =
+                model::neutral(model::parse_pr_list(&out)?);
+            Ok(found
+                .into_iter()
+                .find(|p| !p.from_fork && p.head_branch == branch))
+        })
+    }
+
     fn change_request(
         &self,
         number: u64,

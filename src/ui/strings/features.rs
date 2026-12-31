@@ -270,6 +270,14 @@ pub const ERR_NO_REMOTE: Text = Text::new("err-no-remote");
 pub const ERR_NOT_ON_SERVER: Text = Text::new("err-not-on-server");
 pub const ERR_OTHER_NAME: Text = Text::new("err-other-name");
 
+// Tidying up after a merge (`ui::tab::tidy`).
+pub const TIDY: Text = Text::new("tidy");
+pub const TIDY_NOT_NOW: Text = Text::new("tidy-not-now");
+pub const TIDY_TITLE: Text = Text::new("tidy-title");
+pub const TIDY_OK: Text = Text::new("tidy-ok");
+pub const TIDYING: Text = Text::new("tidying");
+pub const TIDY_COMMITS: Text = Text::new("tidy-stop-commits");
+
 /// On a branch, and on Push, when it syncs with `upstream`, whose name is not its own.
 pub fn other_name_tip(upstream: &str) -> String {
     crate::msg!("other-name-tip", upstream)
