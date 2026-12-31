@@ -24,22 +24,24 @@ fn steps(plan: &Plan) -> String {
         base,
         ..
     } = plan.merged.clone();
-    let mut lines = vec![
-        crate::msg!("tidy-merged", number, base = base.clone()),
-        String::new(),
-        match plan.switch {
-            true => crate::msg!("tidy-do-switch", base),
-            false => crate::msg!("tidy-do-update", base),
-        },
-    ];
-    if let Some(folder) = &plan.worktree {
-        lines.push(crate::msg!("tidy-do-folder", folder = folder.display()));
+    let merged = crate::msg!("tidy-merged", number, base = base.clone());
+    let mut lines = vec![match plan.switch {
+        true => crate::msg!("tidy-do-switch", base),
+        false => crate::msg!("tidy-do-update", base),
+    }];
+    // Its name, as the left panel shows it: a whole path hides the rest of the list.
+    if let Some(folder) = plan.worktree.as_ref().and_then(|p| p.file_name()) {
+        lines.push(crate::msg!(
+            "tidy-do-folder",
+            folder = folder.to_string_lossy()
+        ));
     }
     lines.push(match &plan.remote {
         Some((remote, _)) => crate::msg!("tidy-do-both", branch, remote = remote.clone()),
         None => crate::msg!("tidy-do-branch", branch),
     });
-    lines.join("\n")
+    let lines: String = lines.iter().map(|l| format!("\n•  {l}")).collect();
+    format!("{merged}\n{lines}")
 }
 
 fn stopped(merged: &Merged, why: Stop) -> Option<String> {
