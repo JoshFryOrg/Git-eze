@@ -153,6 +153,8 @@ lines.
 - **Never run a whole-tree writer** (`cargo fmt`) while another writer is active; `rustfmt` your own files instead.
 - **Commit at every coherent step, on the current branch**: conventional messages with a body saying what and why,
   and a `Co-Authored-By:` trailer naming your model.
+- **The first pull request into `develop` after a release bumps the version** (`RELEASING.md`): when `develop`'s
+  version already has its tag, yours is the one.
 - **Push only your own branches**, never `develop`, `uat` or `main`; no force push. **Pull requests target `develop`**;
   `main` only receives releases from `develop` (maintainer's decision, 2026-12-14). Fill every section of
   `.github/PULL_REQUEST_TEMPLATE.md`. Merging is the maintainer's, and **only after every check has passed**
