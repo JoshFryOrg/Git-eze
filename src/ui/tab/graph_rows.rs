@@ -883,11 +883,17 @@ impl Tab {
                             Some(lane),
                             self.is_switching(l),
                         )
+                        // `hover` needs an id: without one GPUI repaints for no hover change, and the
+                        // label first under the pointer stayed lit (maintainer, 2026-12-30).
+                        .id(SharedString::from(format!("ref-stack-{ix}-{i}")))
                         .h(px(chip_height(&theme)))
                         // As wide as the cell at least, so the stack lines up as one column.
                         .min_w(px(width - 8.))
+                        // The outline tells the label under the pointer from the checked-out one,
+                        // which is always filled.
                         .hover(|d| {
                             d.bg(lane.opacity(0.90))
+                                .border_color(theme.foreground)
                                 .text_color(crate::ui::labels::on_color(lane))
                         }),
                     ),

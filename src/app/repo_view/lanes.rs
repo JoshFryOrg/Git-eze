@@ -1,10 +1,10 @@
-//! Which lanes the checked-out branch's line and its uncommitted changes run in.
+//! Which lanes the pinned branch's line and the uncommitted changes run in.
 
 use super::{PAGE, RepoState};
 use crate::git::log::Commit;
 
 /// Where the lane kept for `tip` starts: the newest commit that only adds to it, following first
-/// parents down to `tip`, or `tip` itself. A branch that builds on yours so runs straight up from
+/// parents down to `tip`, or `tip` itself. A branch that builds on the pinned one so runs straight up from
 /// it in the same lane and colour (maintainer, 2026-12-23); with several, the newest does. A
 /// stash is not a branch and stays beside. Only the first page is looked at, so loading more
 /// never moves the lines already drawn.
@@ -63,10 +63,11 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_on_top_of_yours_goes_straight_up_in_its_lane() {
+    fn a_branch_on_top_of_the_pinned_one_goes_straight_up_in_its_lane() {
         let mut s = state();
         s.refs = vec![branch("feat", &"b".repeat(40), true)];
-        // e and d build on b, the checked-out tip; c forks from a.
+        s.pinned_branch = Some("refs/heads/feat".into());
+        // e and d build on b, the pinned tip; c forks from a.
         let page = || {
             vec![
                 commit("e", &["d"]),

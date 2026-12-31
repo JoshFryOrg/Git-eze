@@ -336,7 +336,7 @@ impl RepoState {
         self.laid_with = self
             .pinned_tip()
             .map(|tip| lane_top(&commits, tip, &stashes));
-        self.layout = Layout::pinned(self.laid_with.clone());
+        self.layout = Layout::pinned(self.laid_with.clone()).with_stashes(stashes);
         self.commits = Arc::default();
         self.rows = Arc::default();
         self.listed = 0;
@@ -468,20 +468,13 @@ impl RepoState {
     }
 
     /// The commit whose first-parent chain keeps lane 0: the pinned branch's, if one is pinned
-    /// and still exists, else the checked-out branch's, so the branch you are on sits on the
-    /// left (maintainer, 2026-12-18).
+    /// and still exists. The checked-out branch gets no lane of its own accord: it runs where the
+    /// history puts it (maintainer, 2026-12-30, replacing 2026-12-18's lane 0 for it).
     pub fn pinned_tip(&self) -> Option<String> {
-        let pinned = self.pinned_branch.as_deref().and_then(|pinned| {
-            self.refs
-                .iter()
-                .find(|r| full_branch_ref(r).as_deref() == Some(pinned))
-        });
-        pinned
-            .or_else(|| {
-                self.refs
-                    .iter()
-                    .find(|r| r.is_head && r.kind == RefKind::Branch)
-            })
+        let pinned = self.pinned_branch.as_deref()?;
+        self.refs
+            .iter()
+            .find(|r| full_branch_ref(r).as_deref() == Some(pinned))
             .map(|r| r.target.clone())
     }
 
@@ -692,7 +685,8 @@ pub struct GraphSnapshot {
     pub layout: Layout,
     pub laid_with: Option<String>,
     pub pinned_tip: Option<String>,
-    /// The stashes' commits, which never carry a branch's lane up (`lane_top`).
+    /// The stashes' commits, which never carry a branch's lane up (`lane_top`) and whose lines
+    /// are dashed.
     pub stashes: Vec<String>,
     pub more: bool,
     /// What the loaded rows were walked from, and what the fresh page was.
@@ -714,10 +708,14 @@ pub struct Graph {
     pub more: bool,
 }
 
-/// Lays out `commits` from the top with the lane pin: pure, and slow on a long history, so
-/// it runs off the UI thread.
-pub fn lay_out(commits: &[Commit], pinned_tip: Option<String>) -> (Layout, Vec<Row>) {
-    let mut layout = Layout::pinned(pinned_tip);
+/// Lays out `commits` from the top with the lane pin and the stashes' commits (their lines are
+/// dashed): pure, and slow on a long history, so it runs off the UI thread.
+pub fn lay_out(
+    commits: &[Commit],
+    pinned_tip: Option<String>,
+    stashes: &[String],
+) -> (Layout, Vec<Row>) {
+    let mut layout = Layout::pinned(pinned_tip).with_stashes(stashes.to_vec());
     let rows = layout.push(
         commits
             .iter()
@@ -739,7 +737,7 @@ pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Gra
         .clone()
         .map(|tip| lane_top(&page, tip, &snap.stashes));
     let fresh = |page: Vec<Commit>| {
-        let (layout, rows) = lay_out(&page, pin.clone());
+        let (layout, rows) = lay_out(&page, pin.clone(), &snap.stashes);
         Graph {
             commits: Arc::new(page),
             rows: Arc::new(rows),
@@ -765,8 +763,12 @@ pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Gra
     // are left out, so the next page may start a little early; `append_page` drops repeats.
     let listed = listed + tail.len();
     // The old run's lane state where the two meet, laid out again from the old top only.
-    let (before, _) = lay_out(&snap.commits[..=k], snap.laid_with.clone());
-    let (after, top_rows) = lay_out(&page, pin.clone());
+    let (before, _) = lay_out(
+        &snap.commits[..=k],
+        snap.laid_with.clone(),
+        snap.layout.stashes(),
+    );
+    let (after, top_rows) = lay_out(&page, pin.clone(), &snap.stashes);
     let mut commits = page;
     commits.extend_from_slice(tail);
     let (layout, rows) = if before == after {
@@ -777,7 +779,7 @@ pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Gra
         (snap.layout.clone(), rows)
     } else {
         // A line now passes the meeting point (a new branch forked below it): lay out all.
-        lay_out(&commits, pin.clone())
+        lay_out(&commits, pin.clone(), &snap.stashes)
     };
     Graph {
         commits: Arc::new(commits),

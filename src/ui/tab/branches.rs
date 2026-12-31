@@ -83,7 +83,7 @@ impl Tab {
                 .background_spawn(async move {
                     use crate::app::repo_view::{lane_top, lay_out};
                     let top = t2.map(|t| lane_top(&commits, t, &stashes));
-                    (top.clone(), lay_out(&commits, top))
+                    (top.clone(), lay_out(&commits, top, &stashes))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
