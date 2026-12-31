@@ -40,6 +40,7 @@ mod github;
 mod history;
 mod large;
 mod notices;
+mod precommit;
 mod preview;
 mod publish;
 mod review;

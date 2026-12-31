@@ -39,6 +39,7 @@ pub mod rebase;
 pub mod reflog;
 pub mod refs;
 pub mod repo;
+pub mod risky;
 pub mod runner;
 pub mod saved_login;
 pub mod search;

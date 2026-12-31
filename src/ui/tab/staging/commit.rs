@@ -1,6 +1,7 @@
 //! The commit box: message, type, template, amend, stash, AI draft and committing.
 
 use super::*;
+use crate::ui::tab::precommit::{Asked, Want};
 
 /// What the commit button will do, or why it can't do it yet.
 fn can_commit(
@@ -243,6 +244,33 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A retry was asked about the first time.
+        let asked = Asked {
+            files: skip_hooks.is_some(),
+            branch: skip_hooks.is_some(),
+            ..Asked::default()
+        };
+        let want = Want {
+            stage_all,
+            push,
+            skip_hooks,
+        };
+        self.commit_asked(want, asked, window, cx);
+    }
+
+    /// As `commit_with`, once what `asked` leaves out has been asked (`ui::tab::precommit`).
+    pub(in crate::ui::tab) fn commit_asked(
+        &mut self,
+        want: Want,
+        asked: Asked,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Want {
+            stage_all,
+            push,
+            skip_hooks,
+        } = want;
         if self.busy {
             return;
         }
@@ -268,6 +296,9 @@ impl Tab {
             cx.notify();
             return;
         }
+        if !self.ready_to_commit(want, asked, window, cx) {
+            return;
+        }
         let message = if body.is_empty() {
             summary
         } else {
@@ -277,7 +308,8 @@ impl Tab {
             amend,
             skip_hooks: skip_hooks.unwrap_or(self.commit_box.skip_hooks),
         };
-        let has_upstream = st.branch.upstream.is_some();
+        // A branch made just now for this commit syncs with nothing yet.
+        let has_upstream = st.branch.upstream.is_some() && !asked.new_branch;
         let committed_root = self.root();
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let committed_root = committed_root.clone();

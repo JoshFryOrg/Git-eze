@@ -29,6 +29,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "drawing PDF pages, font samples and pictures, and highlighted text, after the awaited read",
     ),
     (
+        "ui/tab/precommit.rs",
+        1,
+        "reading the start of the files about to be committed, to warn about secrets and dumps",
+    ),
+    (
         "ui/tab/signing.rs",
         1,
         "listing SSH keys in the .ssh folder",

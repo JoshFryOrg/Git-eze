@@ -202,6 +202,8 @@ pub struct RepoPrefs {
     pub pinned_branch: Option<String>,
     /// The GitHub account gh uses for this repository (D15); `None` is gh's own active account.
     pub gh_account: Option<GhAccount>,
+    /// Committing straight to the main branch is how this repository is worked on: not asked.
+    pub main_commits_ok: bool,
     /// Merged branches the user chose not to tidy up, as `<branch> <commit>`.
     pub tidy_dismissed: Vec<String>,
     /// The optional GitHub sign-in offer after a successful git push was shown.
