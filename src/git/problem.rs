@@ -7,6 +7,11 @@
 pub enum Problem {
     /// The repository has no remote to push to or fetch from.
     NoRemote,
+    /// The branch is not on the server (it syncs with nothing, or with a branch that is not
+    /// there), so there is nothing to pull.
+    NotOnServer,
+    /// Git refused a plain push: the branch syncs with one of a different name.
+    OtherName,
     /// The remote has commits this branch lacks (a push was refused as not a fast-forward).
     Behind,
     /// A force push with lease found the remote branch moved since the last fetch.
@@ -37,6 +42,12 @@ pub fn classify(stderr: &str) -> Option<Problem> {
         Problem::StaleLease
     } else if has("[rejected]") && (has("fetch first") || has("non-fast-forward")) {
         Problem::Behind
+    } else if has("no tracking information for the current branch")
+        || has("but no such ref was fetched")
+    {
+        Problem::NotOnServer
+    } else if has("does not match\nthe name of your current branch") {
+        Problem::OtherName
     } else if has("no configured push destination")
         || has("has no remote")
         || has("no remote repository specified")
@@ -100,6 +111,10 @@ mod tests {
                 Problem::NoRemote,
             ),
             ("this repository has no remote", Problem::NoRemote),
+            (
+                "There is no tracking information for the current branch.\nPlease specify which",
+                Problem::NotOnServer,
+            ),
             (
                 "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
                 Problem::SshKey,

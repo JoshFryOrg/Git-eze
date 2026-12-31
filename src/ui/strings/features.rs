@@ -267,6 +267,13 @@ pub const TOK_REFUSED_OTHER: Text = Text::new("tok-refused-other");
 // Plain sentences for git failures the app recognises (`git::problem`, S4b). git's own text stays
 // in the command log.
 pub const ERR_NO_REMOTE: Text = Text::new("err-no-remote");
+pub const ERR_NOT_ON_SERVER: Text = Text::new("err-not-on-server");
+pub const ERR_OTHER_NAME: Text = Text::new("err-other-name");
+
+/// On a branch, and on Push, when it syncs with `upstream`, whose name is not its own.
+pub fn other_name_tip(upstream: &str) -> String {
+    crate::msg!("other-name-tip", upstream)
+}
 pub const ERR_BEHIND: Text = Text::new("err-behind");
 pub const ERR_STALE_LEASE: Text = Text::new("err-stale-lease");
 pub const ERR_SIGN_IN: Text = Text::new("err-sign-in");
@@ -285,6 +292,12 @@ pub const PUB_WAY_GITHUB: Text = Text::new("pub-way-github");
 pub const PUB_WAY_URL: Text = Text::new("pub-way-url");
 pub const PUB_NAME: Text = Text::new("pub-name");
 pub const PUB_PRIVATE: Text = Text::new("pub-private");
+pub const PUB_PRIVATE_ORG: Text = Text::new("pub-private-org");
+pub const PUB_OWNER: Text = Text::new("pub-owner");
+pub const PUB_OWNERS_READING: Text = Text::new("pub-owners-reading");
+pub const PUB_OWNERS_FAILED: Text = Text::new("pub-owners-failed");
+pub const PUB_DESCRIPTION: Text = Text::new("pub-description");
+pub const PUB_DESCRIPTION_HINT: Text = Text::new("pub-description-hint");
 pub const PUB_URL: Text = Text::new("pub-url");
 pub const PUB_URL_HINT: Text = Text::new("pub-url-hint");
 pub const PUB_PUBLISH: Text = Text::new("pub-publish");

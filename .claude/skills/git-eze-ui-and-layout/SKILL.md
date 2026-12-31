@@ -387,6 +387,9 @@ before calling it done, and add the next one here in the same change that fixes 
 
 ## Traps
 
+- **`open_dialog` gives the keyboard to the first tab stop, which in our footers is Cancel**, so Enter cancelled
+  the publish and sign-in dialogs (2026-12-31). Focus a field, or the main button's own handle
+  (`Button::track_focus`), after `open_dialog` returns: a focus set before it is replaced.
 - **`use super::*` in a test module under a file that has `use gpui_kit::*` imports GPUI's own `test`
   attribute**, which shadows the built-in one and recurses ("recursion limit reached while expanding
   `#[test]`"). Import what the tests use by name instead.

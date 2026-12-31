@@ -50,6 +50,8 @@ pub struct AppState {
     pub first_launch: bool,
     /// Repositories whose backups older than 30 days were removed this run (`git::backup`).
     pub backups_pruned: std::collections::HashSet<PathBuf>,
+    /// The repositories found in `Settings::repos_folder`, and the folder they were found in.
+    folder_repos: Option<(PathBuf, Vec<PathBuf>)>,
     /// Counts windows coming to the front ([`next_front`]).
     fronts: u64,
 }
@@ -86,8 +88,10 @@ pub fn init(cx: &mut App) {
         forge_accounts_asked: Vec::new(),
         first_launch: false,
         backups_pruned: Default::default(),
+        folder_repos: None,
         fronts: 0,
     });
+    scan_repos_folder(cx);
     read_gh_accounts(cx);
     apply_appearance(cx);
     // At most once a day, and never when turned off in settings.
@@ -410,6 +414,56 @@ pub fn open_repos(cx: &App) -> Vec<PathBuf> {
         .paths()
         .map(Path::to_path_buf)
         .collect()
+}
+
+/// The repositories in the user's repositories folder, as last found; `None` without a folder or
+/// before the first look at it.
+pub fn folder_repos(cx: &App) -> Option<&[PathBuf]> {
+    let state = cx.global::<AppState>();
+    let (at, found) = state.folder_repos.as_ref()?;
+    (state.settings.repos_folder.as_ref() == Some(at)).then_some(found.as_slice())
+}
+
+/// Looks through the repositories folder again, off the UI thread, and redraws when done.
+pub fn scan_repos_folder(cx: &mut App) {
+    let Some(folder) = settings(cx).repos_folder.clone() else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let at = folder.clone();
+        let found = cx
+            .background_spawn(async move { crate::app::repos_folder::find(&at) })
+            .await;
+        cx.update(|cx| {
+            cx.global_mut::<AppState>().folder_repos = Some((folder, found));
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+/// Sets the repositories folder (`None` for no folder) and looks through it.
+pub fn set_repos_folder(folder: Option<PathBuf>, cx: &mut App) {
+    update_settings(cx, |s| s.repos_folder = folder);
+    scan_repos_folder(cx);
+}
+
+/// Asks for the repositories folder with the system's picker.
+pub fn choose_repos_folder(cx: &mut App) {
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(crate::ui::strings::REPOS_FOLDER_PROMPT.into()),
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(paths))) = picked.await
+            && let Some(path) = paths.into_iter().next()
+        {
+            cx.update(|cx| set_repos_folder(Some(path), cx));
+        }
+    })
+    .detach();
 }
 
 /// Tells every view of `root` but `except` that the repository changed (a write in one window).

@@ -603,8 +603,26 @@ impl Repo {
         .await
     }
 
-    /// Sets `branch` to track `upstream` (`origin/main`).
+    /// Sets `branch` to track `upstream` (`origin/main`). A branch the remote does not have yet is
+    /// taken too, which `git branch` refuses: the next push makes it (maintainer, 2026-12-31).
     pub async fn set_upstream(&self, branch: &str, upstream: &str) -> Result<(), GitError> {
+        let known = format!("refs/remotes/{upstream}");
+        let found = ["for-each-ref", "--format=%(refname)", &known];
+        let found = self.git.run_async(found, Mode::Background).await?;
+        let there = String::from_utf8_lossy(&found).lines().any(|l| l == known);
+        let remotes = self.remotes().await?;
+        let named = remotes
+            .iter()
+            .filter_map(|r| Some((r, upstream.strip_prefix(r.as_str())?.strip_prefix('/')?)))
+            .max_by_key(|(r, _)| r.len());
+        if let (false, Some((remote, name))) = (there, named) {
+            self.check_branch_name(name).await?;
+            let set = |key: &str, value: String| {
+                vec!["config".into(), format!("branch.{branch}.{key}"), value]
+            };
+            self.user(set("remote", remote.clone())).await?;
+            return self.user(set("merge", format!("refs/heads/{name}"))).await;
+        }
         self.user(vec![
             "branch".into(),
             format!("--set-upstream-to={upstream}"),
@@ -754,7 +772,52 @@ impl Repo {
         self.git.run_async(args, Mode::User).await.map(|_| ())
     }
 
+    /// Links the current branch to the default remote's branch of the same name when it syncs
+    /// with nothing yet, as Push does. One not known here is fetched first: it may have been made on
+    /// the server since. Without one the branch is left alone, and git's pull says so.
+    async fn link_to_its_copy(&self, progress: &Progress) -> Result<(), GitError> {
+        let read = |args: Vec<String>| async move {
+            let out = self.git.run_async(args, Mode::Background).await?;
+            Ok::<_, GitError>(String::from_utf8_lossy(&out).trim().to_string())
+        };
+        // Not on a branch: nothing to link.
+        let head = ["symbolic-ref", "--quiet", "--short", "HEAD"].map(String::from);
+        let Ok(branch) = read(head.into()).await else {
+            return Ok(());
+        };
+        let refs = |format: &str, name: String| {
+            vec!["for-each-ref".into(), format!("--format={format}"), name]
+        };
+        let upstream = read(refs("%(upstream)", format!("refs/heads/{branch}"))).await?;
+        if !upstream.is_empty() {
+            return Ok(());
+        }
+        let Ok(remote) = self.default_remote().await else {
+            return Ok(());
+        };
+        let copy = format!("{remote}/{branch}");
+        let full = format!("refs/remotes/{copy}");
+        // A pattern also matches what is under it, so the name is compared.
+        let known = || async {
+            let found = read(refs("%(refname)", full.clone())).await?;
+            Ok::<_, GitError>(found.lines().any(|l| l == full))
+        };
+        if !known().await? {
+            let fetch = ["fetch", "--progress", "--", &remote];
+            self.git
+                .run_streaming_async(fetch, Mode::User, progress)
+                .await?;
+            if !known().await? {
+                return Ok(());
+            }
+        }
+        self.set_upstream(&branch, &copy).await
+    }
+
+    /// Pulls the current branch, first linking one that syncs with nothing to the branch of the
+    /// same name on the remote (maintainer, 2026-12-31: Pull on such a `main` only failed).
     pub async fn pull(&self, how: PullMode, progress: &Progress) -> Result<(), GitError> {
+        self.link_to_its_copy(progress).await?;
         self.git
             .run_streaming_async(how.args().iter().copied(), Mode::User, progress)
             .await
@@ -956,100 +1019,8 @@ impl RemoteCheckout {
     }
 }
 
-/// The first branch name a new repository gets: the user's `init.defaultBranch`, else `main`.
-pub async fn default_initial_branch(git: &Path, log: &CommandLog) -> String {
-    let runner = Runner::new(git, std::env::temp_dir(), log.clone());
-    runner
-        .run_async(["config", "--get", "init.defaultBranch"], Mode::Background)
-        .await
-        .ok()
-        .map(|out| String::from_utf8_lossy(&out).trim().to_string())
-        .filter(|b| !b.is_empty())
-        .unwrap_or_else(|| "main".to_string())
-}
-
-/// Whether `dir` holds anything besides a `.git` folder (a first commit is then offered).
-pub fn has_files(dir: &Path) -> bool {
-    std::fs::read_dir(dir)
-        .map(|entries| entries.flatten().any(|e| e.file_name() != ".git"))
-        .unwrap_or(false)
-}
-
-/// Makes `dir` (created when missing) a new repository on `branch`, with the user's `git init`.
-pub async fn init_repo(
-    git: &Path,
-    dir: &Path,
-    branch: &str,
-    log: &CommandLog,
-) -> Result<(), GitError> {
-    let branch = branch.trim();
-    if branch.is_empty() || branch.starts_with('-') {
-        return Err(GitError::Other(format!("{branch:?} is not a branch name")));
-    }
-    // Never a repository inside another one (a home folder that is itself a repository, say):
-    // `git init` there would quietly nest, and the outer one would see it as untracked files.
-    // A folder still to be made is checked from its nearest existing parent. A folder the
-    // enclosing repository ignores is allowed (maintainer's decision, 2026-12-16): the outer
-    // one never sees it, so nothing nests visibly. `git check-ignore` works for a path that
-    // does not exist yet.
-    let probe = dir.ancestors().find(|a| a.is_dir());
-    if let Some(probe) = probe
-        && let Ok(out) = Runner::new(git, probe, log.clone())
-            .run_async(["rev-parse", "--show-toplevel"], Mode::Background)
-            .await
-    {
-        let top = String::from_utf8_lossy(&out).trim().to_string();
-        let target = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
-        let ignored = Runner::new(git, Path::new(&top), log.clone())
-            .run_async(
-                vec![
-                    "check-ignore".to_string(),
-                    "-q".to_string(),
-                    "--".to_string(),
-                    target.to_string_lossy().into_owned(),
-                ],
-                Mode::Background,
-            )
-            .await
-            .is_ok();
-        if !ignored {
-            return Err(GitError::Other(format!(
-                "{} is already inside the repository at {top}. Choose a folder outside it.",
-                dir.display()
-            )));
-        }
-    }
-    std::fs::create_dir_all(dir).map_err(|e| GitError::Other(e.to_string()))?;
-    Runner::new(git, dir, log.clone())
-        .run_async(["init", "-b", branch], Mode::User)
-        .await
-        .map(|_| ())
-}
-
-/// The first commit of a new repository: every file in it, with `message`.
-pub async fn first_commit(
-    git: &Path,
-    dir: &Path,
-    message: &str,
-    log: &CommandLog,
-) -> Result<(), GitError> {
-    let runner = Runner::new(git, dir, log.clone());
-    runner
-        .run_async(["add", "--all", "--", "."], Mode::User)
-        .await?;
-    let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
-    runner
-        .run_async(
-            vec![
-                "commit".to_string(),
-                "-F".to_string(),
-                file.path.to_string_lossy().into_owned(),
-            ],
-            Mode::User,
-        )
-        .await
-        .map(|_| ())
-}
+mod start;
+pub use start::{default_initial_branch, first_commit, has_files, init_repo, start_with_readme};
 
 #[cfg(test)]
 mod tests;

@@ -42,6 +42,7 @@ pub struct ToolbarButton {
     menu: Option<MenuFn>,
     menu_tip: SharedString,
     count: Option<SharedString>,
+    warn: bool,
     running: bool,
 }
 
@@ -65,8 +66,15 @@ impl ToolbarButton {
             menu: None,
             menu_tip: SharedString::from(crate::ui::strings::TOOLBAR_OPTIONS),
             count: None,
+            warn: false,
             running: false,
         }
+    }
+
+    /// A warning mark beside the icon; the tooltip says what about.
+    pub fn warn(mut self, on: bool) -> Self {
+        self.warn = on;
+        self
     }
 
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -198,7 +206,14 @@ impl RenderOnce for ToolbarButton {
             .when(self.narrow || tip != self.label, |d| {
                 d.tooltip(crate::ui::menus::tip(tip.clone()))
             })
-            .child(icon_and_count(icon, self.count.clone(), &theme))
+            .child(
+                icon_and_count(icon, self.count.clone(), &theme).when(self.warn, |d| {
+                    d.child(
+                        crate::ui::icons::inline(crate::ui::icons::WARNING)
+                            .text_color(theme.warning),
+                    )
+                }),
+            )
             .when(!self.narrow, |d| {
                 d.child(
                     div()

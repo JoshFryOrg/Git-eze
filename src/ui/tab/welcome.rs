@@ -8,6 +8,7 @@ use super::*;
 use crate::app::settings::ThemeChoice;
 use crate::ui::icons;
 use crate::ui::size;
+use crate::ui::zoom::px;
 use crate::updates::{self, Tool, UpdateCommand};
 use gpui_kit::component::Disableable as _;
 
@@ -647,7 +648,6 @@ impl Tab {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let weak = cx.entity().downgrade();
         let settings = app_state::settings(cx);
         let paths: Vec<PathBuf> = settings
             .pinned
@@ -665,52 +665,125 @@ impl Tab {
             .gap_1()
             .child(div().text_color(theme.muted_foreground).child(s::RECENT))
             .children(paths.into_iter().enumerate().map(|(i, path)| {
-                let name = app_state::settings(cx).repo_name(&path);
-                let tip = path.display().to_string();
+                // Takes it off the list (a moved or deleted folder) without opening it.
+                let forget = div()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::ghost((id, i + 20_000), crate::ui::button::Size::Small)
+                            .label("×")
+                            .tooltip(s::RECENT_FORGET)
+                            .on_click({
+                                let path = path.clone();
+                                move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    app_state::update_settings(cx, |s| s.forget_recent(&path));
+                                }
+                            }),
+                        true,
+                    ));
+                self.repo_row((id, i), path, Some(forget), cx)
+            }))
+            .into_any_element()
+    }
+
+    /// One repository to open: its name, the folder in the tooltip, a click opens it here.
+    fn repo_row(
+        &self,
+        (id, i): (&'static str, usize),
+        path: PathBuf,
+        end: Option<Div>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let weak = cx.entity().downgrade();
+        let name = app_state::settings(cx).repo_name(&path);
+        let tip = path.display().to_string();
+        div()
+            .id((id, i))
+            .debug_selector(|| format!("{id}-{i}"))
+            // As tall with nothing at its end as with the × of a recent one.
+            .min_h(px(32.))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .radius_box()
+            .cursor_pointer()
+            .hover(|s| s.bg(theme.list_hover))
+            .child(icons::toolbar(icons::REPO).text_color(theme.muted_foreground))
+            .child(crate::ui::labels::clip_with_tip((id, i + 10_000), name, tip).flex_1())
+            .children(end)
+            .on_click(cx.listener({
+                let path = path.clone();
+                move |this, _, w, cx| this.open_repo_in(path.clone(), tools::Target::Here, w, cx)
+            }))
+            .context_menu(crate::ui::menus::full(move |menu, _, cx| {
+                recent_menu(menu, &weak, &path, cx)
+            }))
+            .into_any_element()
+    }
+
+    /// The repositories folder on the empty window: what is in it and not listed above already,
+    /// or the way to choose one.
+    pub(super) fn folder_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let settings = app_state::settings(cx);
+        let choose = |label: s::Text| {
+            crate::ui::toolbar::pointer(
+                crate::ui::button::ghost("repos-folder", crate::ui::button::Size::Small)
+                    .label(label)
+                    .on_click(|_, _, cx| app_state::choose_repos_folder(cx)),
+                true,
+            )
+        };
+        let Some(folder) = settings.repos_folder.clone() else {
+            return div()
+                .flex()
+                .justify_center()
+                .child(choose(s::REPOS_FOLDER_CHOOSE))
+                .into_any_element();
+        };
+        let key = |p: &PathBuf| crate::app::hub::key(p);
+        let above: std::collections::HashSet<_> = settings
+            .pinned
+            .iter()
+            .chain(&settings.recent)
+            .map(key)
+            .collect();
+        let rest = app_state::folder_repos(cx).map(|found| {
+            let new = found.iter().filter(|p| !above.contains(&key(p)));
+            new.cloned().collect::<Vec<_>>()
+        });
+        let shown = folder.display().to_string();
+        let name = settings.repo_name(&folder);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
                 div()
-                    .id((id, i))
                     .flex()
                     .items_center()
                     .gap_2()
-                    .px_2()
-                    .py_1()
-                    .radius_box()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.list_hover))
-                    .child(icons::toolbar(icons::REPO).text_color(theme.muted_foreground))
-                    .child(crate::ui::labels::clip_with_tip((id, i + 10_000), name, tip).flex_1())
-                    // Takes it off the list (a moved or deleted folder) without opening it.
+                    .text_color(theme.muted_foreground)
                     .child(
-                        div()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::ghost(
-                                    (id, i + 20_000),
-                                    crate::ui::button::Size::Small,
-                                )
-                                .label("×")
-                                .tooltip(s::RECENT_FORGET)
-                                .on_click({
-                                    let path = path.clone();
-                                    move |_, _, cx| {
-                                        cx.stop_propagation();
-                                        app_state::update_settings(cx, |s| s.forget_recent(&path));
-                                    }
-                                }),
-                                true,
-                            )),
+                        crate::ui::labels::clip_with_tip(
+                            "repos-folder-in",
+                            crate::msg!("repos-folder-in", folder = name),
+                            shown,
+                        )
+                        .flex_1(),
                     )
-                    .on_click(cx.listener({
-                        let path = path.clone();
-                        move |this, _, w, cx| {
-                            this.open_repo_in(path.clone(), tools::Target::Here, w, cx)
-                        }
-                    }))
-                    .context_menu(crate::ui::menus::full({
-                        let weak = weak.clone();
-                        move |menu, _, cx| recent_menu(menu, &weak, &path, cx)
-                    }))
-            }))
+                    .child(choose(s::REPOS_FOLDER_CHANGE)),
+            )
+            .when(rest.as_ref().is_some_and(Vec::is_empty), |d| {
+                d.child(crate::ui::pattern::empty(s::REPOS_FOLDER_NONE, cx))
+            })
+            .children(
+                (rest.unwrap_or_default().into_iter().enumerate())
+                    .map(|(i, path)| self.repo_row(("folder-repo", i), path, None, cx)),
+            )
             .into_any_element()
     }
 }
@@ -723,6 +796,8 @@ fn recent_menu(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     let pinned = app_state::settings(cx).pinned.iter().any(|p| p == path);
+    // One listed only because it is in the repositories folder has nothing to be taken off.
+    let listed = pinned || app_state::settings(cx).recent.iter().any(|p| p == path);
     let open = |label: &'static str, target: tools::Target| {
         let (weak, path) = (weak.clone(), path.to_path_buf());
         PopupMenuItem::new(label).on_click(move |_, w, cx| {
@@ -746,11 +821,13 @@ fn recent_menu(
                 let _ = weak.update(cx, |t, cx| t.ask_alias_of(p.clone(), w, cx));
             }
         }))
-        .item(
-            PopupMenuItem::new(s::RECENT_FORGET).on_click(move |_, _, cx| {
-                app_state::update_settings(cx, |s| s.forget_recent(&p));
-            }),
-        )
+        .when(listed, |menu| {
+            menu.item(
+                PopupMenuItem::new(s::RECENT_FORGET).on_click(move |_, _, cx| {
+                    app_state::update_settings(cx, |s| s.forget_recent(&p));
+                }),
+            )
+        })
 }
 
 #[cfg(test)]

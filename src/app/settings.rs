@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-const MAX_RECENT: usize = 12;
+const MAX_RECENT: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +35,9 @@ pub struct Settings {
     pub theme: ThemeChoice,
     /// Most recent first.
     pub recent: Vec<PathBuf>,
+    /// The folder the user keeps repositories in: every one inside is listed on the empty window
+    /// and in the switcher (`app::repos_folder`). `None` until chosen.
+    pub repos_folder: Option<PathBuf>,
     /// How Pull integrates the upstream: `"ff-if-possible"` (default), `"ff-only"` or `"rebase"`.
     pub pull_mode: crate::git::branch_ops::PullMode,
     /// Minutes between background fetches of every remote; `0` (the default) turns it off.
@@ -264,6 +267,7 @@ impl Default for Settings {
             update_later: None,
             theme: ThemeChoice::default(),
             recent: Vec::new(),
+            repos_folder: None,
             pull_mode: Default::default(),
             fetch_interval_minutes: 0,
             pinned: Vec::new(),
@@ -739,7 +743,7 @@ mod tests {
     #[test]
     fn recent_list_dedupes_and_caps() {
         let mut s = Settings::default();
-        for i in 0..20 {
+        for i in 0..MAX_RECENT + 8 {
             s.touch_recent(Path::new(&format!("/r{i}")));
         }
         s.touch_recent(Path::new("/r5"));

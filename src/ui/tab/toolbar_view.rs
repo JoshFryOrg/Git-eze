@@ -10,7 +10,7 @@ impl Tab {
         let mut title = s::APP_NAME.to_string();
         let mut branch = None;
         if let Some(state) = &self.repo {
-            title = app_state::settings(cx).repo_name(&state.repo.root);
+            title = self.tab_names(cx).0;
             if let Some(st) = &state.status {
                 // The ahead and behind counts are on Push and Pull (maintainer, 2026-12-18).
                 branch = Some(
@@ -61,7 +61,8 @@ impl Tab {
                             "repo-title",
                             title.clone(),
                             format!(
-                                "{title}\n{}",
+                                "{}\n{}",
+                                self.tab_title(cx),
                                 crate::ui::keymap::tip_with_keys("switch-repo")
                             ),
                         )

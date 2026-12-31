@@ -42,20 +42,20 @@ impl Tab {
             })
     }
 
-    /// The empty window (no repository open): Open, Clone and the recent repositories, nothing
-    /// else (phase 18c). git's version shows only when git is missing or too old.
+    /// The empty window (no repository open): Open, Clone, the recent repositories and those in
+    /// the repositories folder, nothing else (phase 18c). git's version shows only when git is missing or too old.
     pub(in crate::ui::tab) fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        div()
-            .id("empty-window")
-            .size_full()
+        // Centred by its margins, not by `justify_center`, which pushes the top of a list taller
+        // than the window out of reach.
+        let page = div()
+            .my_auto()
+            .w_full()
+            .flex_none()
             .flex()
             .flex_col()
             .items_center()
-            .justify_center()
             .gap_4()
-            .p_4()
-            .overflow_y_scrollbar()
             .child(img(app_icon()).size(px(72.)).flex_none())
             .child(
                 div()
@@ -94,8 +94,20 @@ impl Tab {
                 div()
                     .w(rems(24.))
                     .max_w_full()
-                    .child(self.recent_list("empty-recent", 8, cx)),
-            )
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(self.recent_list("empty-recent", usize::MAX, cx))
+                    .child(self.folder_list(cx)),
+            );
+        div()
+            .id("empty-window")
+            .size_full()
+            .flex()
+            .flex_col()
+            .p_4()
+            .overflow_y_scrollbar()
+            .child(page)
             .into_any_element()
     }
 

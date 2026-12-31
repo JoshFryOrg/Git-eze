@@ -91,13 +91,45 @@ pub fn held_elsewhere<'a>(list: &'a [Worktree], branch: &str, here: &Path) -> Op
         .find(|w| w.branch.as_deref() == Some(branch) && !same_path(&w.path, here))
 }
 
-/// Compares two folder paths as git and the OS print them (slashes and, on Windows, case differ).
-/// A linked worktree (made by `git worktree add`), not a main checkout: its `.git` is a file
-/// pointing at the main repository's `worktrees/<name>`.
+/// A linked worktree (made by `git worktree add`), not a main checkout or a submodule.
 pub fn is_linked(root: &Path) -> bool {
-    root.join(".git").is_file()
+    main_folder(root).is_some()
 }
 
+/// The main folder of the repository `root` is a linked worktree of (a bare repository's own
+/// folder); `None` when it is not one. A worktree's `.git` is a file pointing at the main
+/// repository's `worktrees/<name>`; a submodule's points at `modules/<name>` instead.
+pub fn main_folder(root: &Path) -> Option<PathBuf> {
+    let file = root.join(".git");
+    if !file.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(file).ok()?;
+    let own = root.join(text.strip_prefix("gitdir:")?.trim());
+    let worktrees = own.parent().filter(|p| p.ends_with("worktrees"))?;
+    let common = worktrees.parent()?;
+    let main = match common.ends_with(".git") {
+        true => common.parent()?,
+        false => common,
+    };
+    Some(plain(main))
+}
+
+/// `path` with its `..` steps worked out, by its text alone.
+fn plain(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
+/// Compares two folder paths as git and the OS print them (slashes and, on Windows, case differ).
 pub fn same_path(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| {
         let s = p.to_string_lossy().replace('\\', "/");
@@ -436,5 +468,18 @@ mod linked_tests {
         std::fs::write(linked.join(".git"), "gitdir: ../main/.git/worktrees/wt\n").unwrap();
         assert!(!is_linked(&main));
         assert!(is_linked(&linked));
+        assert_eq!(main_folder(&linked), Some(main));
+    }
+
+    #[test]
+    fn a_worktree_of_a_bare_repository_names_it_and_a_submodule_is_not_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bare, wt) = (dir.path().join("app.git"), dir.path().join("wt"));
+        std::fs::create_dir_all(&wt).unwrap();
+        let points_at = |at: &str| std::fs::write(wt.join(".git"), format!("gitdir: {at}\n"));
+        points_at(&bare.join("worktrees/wt").display().to_string()).unwrap();
+        assert_eq!(main_folder(&wt), Some(bare));
+        points_at("../.git/modules/wt").unwrap();
+        assert!(!is_linked(&wt));
     }
 }

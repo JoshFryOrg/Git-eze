@@ -157,6 +157,10 @@ impl Shell {
 
     /// Opens a new tab (a welcome tab when `path` is `None`) and brings it forward.
     pub fn add_tab(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        // An empty tab lists the repositories folder: as it is now.
+        if path.is_none() {
+            app_state::scan_repos_folder(cx);
+        }
         self.push_tab(path, window, cx);
         self.focus_active(window, cx);
         cx.defer(app_state::save_session);
@@ -548,6 +552,7 @@ impl Shell {
         let t = &self.tabs[ix];
         let linked = t.read(cx).is_linked_worktree();
         let title: SharedString = t.read(cx).tab_title(cx).into();
+        let (name, worktree) = t.read(cx).tab_names(cx);
         let tip = t
             .read(cx)
             .root()
@@ -617,10 +622,17 @@ impl Shell {
                 }
             })
             .child(
-                clip(("tab-title", ix), title.to_string())
-                    .flex_1()
+                clip(("tab-title", ix), name)
+                    .when(worktree.is_none(), |d| d.flex_1())
                     .when(!active, |d| d.text_color(theme.muted_foreground)),
             )
+            .children(worktree.map(|w| {
+                clip(("tab-worktree", ix), w)
+                    .debug_selector(move || format!("tab-worktree-{ix}"))
+                    .flex_1()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+            }))
             .tooltip(crate::ui::menus::tip(tip.clone()))
             // The press on × stops here, so it closes the tab without also starting the
             // tab's drag (maintainer, 2026-12-18).

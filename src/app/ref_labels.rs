@@ -209,6 +209,17 @@ fn remote_copy<'a>(
     })
 }
 
+/// The remote branch a local one syncs with, when that has a different name: work pushed from it
+/// could land somewhere the user did not mean (maintainer, 2026-12-31).
+pub fn syncs_with_other_name<'a>(r: &'a Ref, remotes: &[String]) -> Option<&'a str> {
+    let up = r
+        .upstream
+        .as_deref()
+        .filter(|_| r.kind == RefKind::Branch)?;
+    let (_, there) = split_remote(up, remotes)?;
+    (there != r.name).then_some(up)
+}
+
 /// Whether a local branch has work its remote does not. `refs` are the repository's.
 pub fn is_unpushed(r: &Ref, refs: &[Ref], default_remote: Option<&str>) -> bool {
     r.kind == RefKind::Branch
@@ -356,6 +367,22 @@ mod tests {
         );
         assert!(l.places.is_empty());
         assert!(!l.acts(), "no checkout, drag or branch menu on it");
+    }
+
+    #[test]
+    fn a_branch_that_syncs_with_another_name_is_seen() {
+        let remotes = ["origin".to_string()];
+        for (name, upstream, other) in [
+            ("fix", Some("origin/main"), Some("origin/main")),
+            ("fix", Some("origin/fix"), None),
+            ("team/fix", Some("origin/team/fix"), None),
+            ("fix", None, None),
+            // Following another branch here, not one on a server.
+            ("fix", Some("main"), None),
+        ] {
+            let branch = r(RefKind::Branch, name, upstream, 0, true);
+            assert_eq!(syncs_with_other_name(&branch, &remotes), other, "{name}");
+        }
     }
 
     #[test]
