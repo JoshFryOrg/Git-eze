@@ -3,10 +3,11 @@
 assets/licences.txt (the same, as one notices file for release archives): every crate compiled
 into Git-eze, and each one's licence text.
 
-Regenerated on each release branch (RELEASING.md), not on every dependency bump (maintainer, 2026-12-18:
-Dependabot cannot run it, so its pull requests always failed an exact comparison). Pull requests run
-`python3 ci/licences.py --check` instead: every crate compiled in must be listed by name, and its licence
-must offer a choice made only of the permissive licences in ALLOWED.
+The release build runs it (packaging/package.sh; maintainer, 2026-12-31: "We should auto generate it"), so a
+release always lists the exact versions in it. The committed copies serve development builds and may lag.
+Pull requests run `python3 ci/licences.py --check`, which writes nothing and never asks for the list to be
+refreshed: every crate's licence must offer a choice made only of the permissive licences in ALLOWED, and
+have a text to show, so a release cannot be the first to find one that does not.
 Reads `cargo metadata` and the licence files each crate ships in its source folder. Crates that share an
 identical licence text are listed together above one copy of it. Build-only and test-only crates are left
 out: they are not in the program.
@@ -66,7 +67,7 @@ def allowed(expr):
 
 
 def check():
-    """For pull requests: no new crate the About page cannot name, no licence outside ALLOWED."""
+    """For pull requests: no licence outside ALLOWED, and none the release build could not write out."""
     with open(OUT_JSON, encoding="utf-8") as fh:
         listed = {c["name"] for c in json.load(fh)["components"]}
     problems = []
@@ -76,10 +77,16 @@ def check():
             problems.append(
                 f"{p['name']} {p['version']}: licence {expr} is not in ALLOWED"
             )
-        elif p["name"] not in listed:
+        elif not expr and p["name"] not in listed:
             problems.append(
-                f"{p['name']} {p['version']}: not listed; run python3 ci/licences.py"
+                f"{p['name']} {p['version']}: names no licence; read its licence file, then run "
+                "python3 ci/licences.py to list it"
             )
+        elif not licence_files(os.path.dirname(p["manifest_path"])):
+            try:
+                standard_for(expr or "")
+            except SystemExit as e:
+                problems.append(f"{p['name']} {p['version']}: {e}")
     for line in problems:
         print(line)
     return 1 if problems else 0

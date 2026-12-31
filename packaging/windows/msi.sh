@@ -2,8 +2,8 @@
 # Packs one Windows build into Git-eze's .msi with wixl, then checks the built tables:
 #   bash packaging/windows/msi.sh <target> <payload-dir> <dist>
 # <payload-dir> holds what packaging/package.sh staged on the Windows runner: git-eze.exe, git-eze-cli.exe,
-# pdfium.dll and LICENSE-pdfium. Needs wixl and msiinfo 0.106 (msitools; Ubuntu 26.04's `wixl msitools`), so
-# deploy.yml runs it in an ubuntu:26.04 container. wixl is LGPL, a build tool: nothing of it ships.
+# pdfium.dll, LICENSE-pdfium and THIRD-PARTY-LICENCES.txt. Needs wixl and msiinfo 0.106 (msitools; Ubuntu
+# 26.04's `wixl msitools`), so deploy.yml runs it in an ubuntu:26.04 container. wixl is LGPL, a build tool: nothing of it ships.
 set -euo pipefail
 
 t=${1:?target}
@@ -26,7 +26,7 @@ mkdir -p "$dist"
 # --ext ui: wixl writes the Dialog, Control and event tables only with its UI extension on.
 wixl --ext ui -a "$arch" -D Version="$version" \
   -D Exe="$payload/git-eze.exe" -D CliExe="$payload/git-eze-cli.exe" -D License=LICENSE \
-  -D ThirdParty=assets/licences.txt \
+  -D ThirdParty="$payload/THIRD-PARTY-LICENCES.txt" \
   -D Pdfium="$payload/pdfium.dll" -D PdfiumLicense="$payload/LICENSE-pdfium" \
   -D Art=packaging/windows \
   -o "$msi" packaging/windows/git-eze.wxs
