@@ -267,6 +267,56 @@ pub const TOK_REFUSED_OTHER: Text = Text::new("tok-refused-other");
 // Plain sentences for git failures the app recognises (`git::problem`, S4b). git's own text stays
 // in the command log.
 pub const ERR_NO_REMOTE: Text = Text::new("err-no-remote");
+pub const ERR_NOT_ON_SERVER: Text = Text::new("err-not-on-server");
+pub const ERR_OTHER_NAME: Text = Text::new("err-other-name");
+
+pub const PR_UPDATE_BRANCH: Text = Text::new("pr-update-branch");
+pub const PR_UPDATED: Text = Text::new("pr-updated");
+
+// Before a commit (`ui::tab::precommit`).
+pub const RISKY_TITLE: Text = Text::new("risky-title");
+pub const RISKY_BODY: Text = Text::new("risky-body");
+pub const RISKY_IGNORE: Text = Text::new("risky-ignore");
+pub const RISKY_ANYWAY: Text = Text::new("risky-anyway");
+pub const RISKY_IGNORED_ALL: Text = Text::new("risky-ignored-all");
+pub const MAIN_BODY: Text = Text::new("main-commit-body");
+pub const MAIN_NEW_BRANCH: Text = Text::new("main-commit-new-branch");
+pub const MAIN_DONT_ASK: Text = Text::new("main-commit-dont-ask");
+pub const MAIN_BRANCH_TITLE: Text = Text::new("main-commit-branch-title");
+pub const MAIN_BRANCH_NAME: Text = Text::new("main-commit-branch-name");
+pub const MAIN_BRANCH_OK: Text = Text::new("main-commit-branch-ok");
+
+/// What `git::risky` found about a file, in a few words.
+pub fn risk(risk: crate::git::risky::Risk) -> &'static str {
+    use crate::git::risky::Risk;
+    match risk {
+        Risk::Settings => Text::new("risk-settings"),
+        Risk::PrivateKey => Text::new("risk-private-key"),
+        Risk::KeyStore => Text::new("risk-key-store"),
+        Risk::Login => Text::new("risk-login"),
+        Risk::CloudKey => Text::new("risk-cloud-key"),
+        Risk::TerraformState => Text::new("risk-terraform"),
+        Risk::Token => Text::new("risk-token"),
+        Risk::Database => Text::new("risk-database"),
+        Risk::Dependencies => Text::new("risk-dependencies"),
+        Risk::Clutter => Text::new("risk-clutter"),
+        Risk::TooLarge => Text::new("risk-too-large"),
+    }
+    .get()
+}
+
+// Tidying up after a merge (`ui::tab::tidy`).
+pub const TIDY: Text = Text::new("tidy");
+pub const TIDY_NOT_NOW: Text = Text::new("tidy-not-now");
+pub const TIDY_TITLE: Text = Text::new("tidy-title");
+pub const TIDY_OK: Text = Text::new("tidy-ok");
+pub const TIDYING: Text = Text::new("tidying");
+pub const TIDY_COMMITS: Text = Text::new("tidy-stop-commits");
+
+/// On a branch, and on Push, when it syncs with `upstream`, whose name is not its own.
+pub fn other_name_tip(upstream: &str) -> String {
+    crate::msg!("other-name-tip", upstream)
+}
 pub const ERR_BEHIND: Text = Text::new("err-behind");
 pub const ERR_STALE_LEASE: Text = Text::new("err-stale-lease");
 pub const ERR_SIGN_IN: Text = Text::new("err-sign-in");
@@ -285,6 +335,12 @@ pub const PUB_WAY_GITHUB: Text = Text::new("pub-way-github");
 pub const PUB_WAY_URL: Text = Text::new("pub-way-url");
 pub const PUB_NAME: Text = Text::new("pub-name");
 pub const PUB_PRIVATE: Text = Text::new("pub-private");
+pub const PUB_PRIVATE_ORG: Text = Text::new("pub-private-org");
+pub const PUB_OWNER: Text = Text::new("pub-owner");
+pub const PUB_OWNERS_READING: Text = Text::new("pub-owners-reading");
+pub const PUB_OWNERS_FAILED: Text = Text::new("pub-owners-failed");
+pub const PUB_DESCRIPTION: Text = Text::new("pub-description");
+pub const PUB_DESCRIPTION_HINT: Text = Text::new("pub-description-hint");
 pub const PUB_URL: Text = Text::new("pub-url");
 pub const PUB_URL_HINT: Text = Text::new("pub-url-hint");
 pub const PUB_PUBLISH: Text = Text::new("pub-publish");

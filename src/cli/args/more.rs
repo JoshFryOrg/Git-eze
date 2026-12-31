@@ -597,7 +597,7 @@ pub enum RepoCmd {
     /// Makes PATH (created when missing) a new repository with git init.
     Init {
         path: PathBuf,
-        /// The first branch's name (default: git's init.defaultBranch, else main).
+        /// The first branch's name (default: init.defaultBranch in your own git settings, else main).
         #[arg(long)]
         branch: Option<String>,
         /// Also commit the files already in the folder ("Initial commit").

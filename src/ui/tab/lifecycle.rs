@@ -76,7 +76,7 @@ impl Tab {
             toolbar_h: ScrollHandle::new(),
             diff_head_h: ScrollHandle::new(),
             diff_extra_scroll: ScrollHandle::new(),
-            linked_worktree: false,
+            worktree_of: None,
             wip_chosen: false,
             open_folders: HashMap::new(),
             all_files: false,
@@ -182,7 +182,8 @@ impl Tab {
             .push(cx.observe_global::<app_state::AppState>(|this, cx| {
                 let s = app_state::settings(cx);
                 if *s != this.settings {
-                    let interval = s.fetch_interval_minutes != this.settings.fetch_interval_minutes;
+                    let interval =
+                        s.background_fetch_minutes != this.settings.background_fetch_minutes;
                     // A changed provider override re-reads which forge each remote is on.
                     let refs = s.show_private_refs != this.settings.show_private_refs
                         || s.forge_hosts != this.settings.forge_hosts;
@@ -250,7 +251,7 @@ impl Tab {
                     return;
                 }
                 let root = repo.root.clone();
-                self.linked_worktree = crate::git::worktree::is_linked(&root);
+                self.worktree_of = crate::git::worktree::main_folder(&root);
                 app_state::update_settings(cx, |s| s.touch_recent(&root));
                 if let Some(old) = self.root().filter(|old| *old != root) {
                     app_state::release_repo(&old, self.id, cx);

@@ -606,6 +606,10 @@ impl Tab {
         let unpushed = self.repo.as_ref().is_some_and(|st| {
             crate::app::ref_labels::is_unpushed(&r, &st.refs, st.default_remote().as_deref())
         });
+        let other_name = self.repo.as_ref().and_then(|st| {
+            let up = crate::app::ref_labels::syncs_with_other_name(&r, &st.remotes)?;
+            Some(up.to_string())
+        });
         let elsewhere = self.repo.as_ref().and_then(|s| {
             let w = s.held_elsewhere(&r.name)?;
             let path = w.path.display();
@@ -636,6 +640,19 @@ impl Tab {
                     .flex_1()
                     .when(is_head, |d| d.font_weight(FontWeight::BOLD)),
             )
+            .when_some(other_name, |d, up| {
+                d.child(
+                    div()
+                        .id(("other-name", ix))
+                        .debug_selector(|| "other-name".into())
+                        .flex_none()
+                        .child(
+                            crate::ui::icons::inline(crate::ui::icons::WARNING)
+                                .text_color(theme.warning),
+                        )
+                        .tooltip(crate::ui::menus::tip(s::other_name_tip(&up))),
+                )
+            })
             .when(unpushed, |d| {
                 d.child(
                     div()

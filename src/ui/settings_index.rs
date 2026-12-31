@@ -52,6 +52,7 @@ pub enum Item {
     UpdateSubmodules,
     Fetch,
     PrBase,
+    ReposFolder,
     Restore,
     Ai,
     AiMore,
@@ -132,6 +133,13 @@ pub fn entries() -> Vec<Entry> {
             s::SET_PR_BASE.get(),
             "",
             s::SETK_PR_BASE.get(),
+        ),
+        e(
+            ReposFolder,
+            General,
+            s::SET_REPOS_FOLDER.get(),
+            s::SETH_REPOS_FOLDER.get(),
+            s::SETK_REPOS_FOLDER.get(),
         ),
         e(
             Restore,

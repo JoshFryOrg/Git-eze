@@ -35,14 +35,114 @@ impl Extra {
     }
 }
 
+/// `path` with one kind of separator (git reports folders with forward slashes on Windows).
+fn shown_path(path: &std::path::Path) -> String {
+    let shown = path.display().to_string();
+    match cfg!(windows) {
+        true => shown.replace('/', "\\"),
+        false => shown,
+    }
+}
+
+/// What the New repository dialog asks.
+#[derive(Clone)]
+struct NewRepo {
+    name: Entity<InputState>,
+    folder: Entity<InputState>,
+    branch: Entity<InputState>,
+    /// Start with a README and a first commit.
+    readme: Rc<Cell<bool>>,
+    more: Rc<Cell<bool>>,
+}
+
+impl NewRepo {
+    /// The folder to make, once there is a name, a place and a first branch.
+    fn target(&self, cx: &App) -> Option<PathBuf> {
+        let text = |i: &Entity<InputState>| i.read(cx).value().trim().to_string();
+        let (name, folder) = (text(&self.name), text(&self.folder));
+        let whole = !name.is_empty() && !folder.is_empty() && !text(&self.branch).is_empty();
+        whole.then(|| PathBuf::from(folder).join(name))
+    }
+
+    fn body(&self, tab: &WeakEntity<Tab>, cx: &App) -> Div {
+        let field = |label: s::Text, input: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(rems(0.25))
+                .child(div().text_sm().child(label))
+                .child(input)
+        };
+        let input = |i: &Entity<InputState>| {
+            crate::ui::size::field(Input::new(i).cleanable(true)).into_any_element()
+        };
+        let (tab, folder) = (tab.clone(), self.folder.clone());
+        let place = div()
+            .flex()
+            .items_center()
+            .gap(rems(0.5))
+            .child(div().flex_1().min_w_0().child(input(&self.folder)))
+            .child(
+                button::secondary("new-repo-choose", Size::Regular)
+                    .label(s::CLONE_CHOOSE)
+                    .on_click(move |_, w, cx| {
+                        let folder = folder.clone();
+                        let _ = tab.update(cx, |this, cx| this.clone_choose(folder, w, cx));
+                    }),
+            );
+        let (readme, more) = (self.readme.clone(), self.more.clone());
+        div()
+            .flex()
+            .flex_col()
+            .gap(rems(0.75))
+            .w_full()
+            .child(field(s::NEW_REPO_NAME, input(&self.name)))
+            .child(field(s::CLONE_SAVE_IN, place.into_any_element()))
+            .child(
+                Checkbox::new("new-repo-readme")
+                    .label(s::NEW_REPO_README)
+                    .checked(self.readme.get())
+                    .on_click(move |on: &bool, w, _| {
+                        readme.set(*on);
+                        w.refresh();
+                    }),
+            )
+            .child(
+                div().flex().child(
+                    button::secondary("new-repo-more", Size::Small)
+                        .label(format!(
+                            "{} {}",
+                            if more.get() { "▾" } else { "▸" },
+                            s::SET_MORE
+                        ))
+                        .on_click(move |_, w, _| {
+                            more.set(!more.get());
+                            w.refresh();
+                        }),
+                ),
+            )
+            .when(self.more.get(), |d| {
+                d.child(field(s::NEW_REPO_BRANCH, input(&self.branch)))
+            })
+            .children(self.target(cx).map(|path| {
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::msg!("new-repo-into", path = shown_path(&path)))
+            }))
+    }
+}
+
 impl Tab {
     pub(super) fn clone_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let home = directories::UserDirs::new()
-            .map(|d| d.home_dir().display().to_string())
+        // Where the user keeps repositories, else the home folder.
+        let save_in = (app_state::settings(cx).repos_folder.clone())
+            .or_else(|| directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()))
+            .map(|d| d.display().to_string())
             .unwrap_or_default();
         let extra = Extra::default();
         let url = cx.new(|cx| InputState::new(window, cx).placeholder(s::CLONE_URL_HINT));
-        let folder = cx.new(|cx| InputState::new(window, cx).default_value(home));
+        let folder = cx.new(|cx| InputState::new(window, cx).default_value(save_in));
         for input in [&url, &folder] {
             let (u, f, x) = (url.clone(), folder.clone(), extra.clone());
             cx.subscribe_in(input, window, move |this, _, ev: &InputEvent, w, cx| {
@@ -217,25 +317,24 @@ impl Tab {
         self.start_clone(address, dest, opts, window, cx);
     }
 
-    /// New repository…: a folder (with Choose) and the first branch's name, filled from git's
-    /// `init.defaultBranch` (else `main`). Create runs the user's `git init`, offers a first
-    /// commit when the folder already holds files, then opens the repository here.
+    /// New repository…: its name and where to put it, and behind More options the first branch's
+    /// name. Create runs the user's `git init`, makes a first commit of a README (unless unticked)
+    /// or, when the folder already holds files, asks about committing those, then opens it here.
     pub(super) fn new_repo_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A new folder beside the open repository (else in the home folder), never the home
-        // folder itself, which may already be a repository.
-        let base = self
-            .root()
-            .and_then(|r| r.parent().map(std::path::Path::to_path_buf))
+        // Where the user keeps repositories, else beside the open one, else the home folder.
+        let base = (app_state::settings(cx).repos_folder.clone())
+            .or_else(|| self.root()?.parent().map(std::path::Path::to_path_buf))
             .or_else(|| directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()))
             .unwrap_or_default();
-        let start = base.join(s::NEW_REPO_SUGGESTED.get()).display().to_string();
-        // git reports roots with forward slashes; show one kind of separator on Windows.
-        #[cfg(windows)]
-        let start = start.replace('/', "\\");
-        let folder = cx.new(|cx| InputState::new(window, cx).default_value(start));
-        let branch = cx.new(|cx| InputState::new(window, cx).default_value("main"));
-        // git's own default is read off the UI thread and fills the field when it differs.
-        let (git, log, field) = (self.settings.git(), self.log.clone(), branch.clone());
+        let form = NewRepo {
+            name: cx.new(|cx| InputState::new(window, cx).placeholder(s::NEW_REPO_SUGGESTED)),
+            folder: cx.new(|cx| InputState::new(window, cx).default_value(shown_path(&base))),
+            branch: cx.new(|cx| InputState::new(window, cx).default_value("main")),
+            readme: Rc::new(Cell::new(true)),
+            more: Default::default(),
+        };
+        // The user's own choice of first branch is read off the UI thread and fills the field.
+        let (git, log, field) = (self.settings.git(), self.log.clone(), form.branch.clone());
         cx.spawn_in(window, async move |_, cx| {
             let name = async move { branch_ops::default_initial_branch(&git, &log).await }.await;
             let _ = field.update_in(cx, |i, w, cx| {
@@ -245,104 +344,51 @@ impl Tab {
             });
         })
         .detach();
-        for input in [&folder, &branch] {
-            let (f, b) = (folder.clone(), branch.clone());
+        for input in [&form.name, &form.folder, &form.branch] {
+            let form = form.clone();
             cx.subscribe_in(input, window, move |this, _, ev: &InputEvent, w, cx| {
                 if let InputEvent::PressEnter { .. } = ev {
-                    this.new_repo_go(&f, &b, w, cx);
+                    this.new_repo_go(&form, w, cx);
                 }
             })
             .detach();
         }
         let weak = cx.entity().downgrade();
-        let (f0, b0) = (folder.clone(), branch.clone());
+        let name = form.name.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
-            let (f, b) = (f0.clone(), b0.clone());
-            let ready =
-                !f.read(cx).value().trim().is_empty() && !b.read(cx).value().trim().is_empty();
-            let label = |text: &'static str| div().text_sm().child(text);
-            let (wc, wo, wb) = (weak.clone(), weak.clone(), weak.clone());
-            let (fc, bc, fb) = (f.clone(), b.clone(), f.clone());
-            let body =
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(rems(0.75))
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(rems(0.25))
-                            .child(label(s::NEW_REPO_FOLDER.get()))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(rems(0.5))
-                                    .child(div().flex_1().min_w_0().child(crate::ui::size::field(
-                                        Input::new(&f).cleanable(true),
-                                    )))
-                                    .child(
-                                        button::secondary("new-repo-choose", Size::Regular)
-                                            .label(s::CLONE_CHOOSE)
-                                            .on_click(move |_, w, cx| {
-                                                let fb = fb.clone();
-                                                let _ = wb.update(cx, |this, cx| {
-                                                    this.clone_choose(fb, w, cx)
-                                                });
-                                            }),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(rems(0.25))
-                            .child(label(s::NEW_REPO_BRANCH.get()))
-                            .child(crate::ui::size::field(Input::new(&b).cleanable(true))),
-                    );
+            let ready = form.target(cx).is_some();
+            let (go, form2) = (weak.clone(), form.clone());
             let footer = crate::ui::pattern::dialog_footer()
                 .child(
                     button::secondary("new-repo-cancel", Size::Regular)
                         .label(s::CANCEL)
-                        .on_click(move |_, w, cx| {
-                            w.close_dialog(cx);
-                            let _ = wo.update(cx, |_, cx| cx.notify());
-                        }),
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
                 )
                 .child(
                     button::primary("new-repo-go", Size::Regular)
                         .label(s::NEW_REPO_CREATE)
                         .disabled(!ready)
                         .on_click(move |_, w, cx| {
-                            let _ = wc.update(cx, |this, cx| this.new_repo_go(&fc, &bc, w, cx));
+                            let _ = go.update(cx, |this, cx| this.new_repo_go(&form2, w, cx));
                         }),
                 );
             dialog
                 .title(s::NEW_REPO_TITLE)
                 .w(px(520.))
-                .child(body)
+                .child(form.body(&weak, cx))
                 .footer(footer)
         });
-        folder.update(cx, |i, cx| i.focus(window, cx));
+        name.update(cx, |i, cx| i.focus(window, cx));
     }
 
-    /// Create (or Enter): closes the dialog, runs `git init` off the UI thread, offers the first
-    /// commit when there are files, and opens the new repository.
-    fn new_repo_go(
-        &mut self,
-        folder: &Entity<InputState>,
-        branch: &Entity<InputState>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let dir = PathBuf::from(folder.read(cx).value().trim());
-        let name = branch.read(cx).value().trim().to_string();
-        if dir.as_os_str().is_empty() || name.is_empty() || self.busy {
+    /// Create (or Enter): closes the dialog, runs `git init` off the UI thread, makes the first
+    /// commit (asking when it would take files already there), and opens the new repository.
+    fn new_repo_go(&mut self, form: &NewRepo, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dir) = form.target(cx).filter(|_| !self.busy) else {
             return;
-        }
+        };
+        let name = form.branch.read(cx).value().trim().to_string();
+        let readme = form.readme.get();
         window.close_dialog(cx);
         let (git, log) = (self.settings.git(), self.log.clone());
         self.busy = true;
@@ -350,16 +396,25 @@ impl Tab {
         self.open_error = None;
         cx.spawn_in(window, async move |this, cx| {
             let target = dir.clone();
+            // Whether it already holds files, and why a first commit failed (the repository is
+            // made all the same).
             let result = async move {
-                branch_ops::init_repo(&git, &target, &name, &log)
-                    .await
-                    .map(|()| branch_ops::has_files(&target))
+                branch_ops::init_repo(&git, &target, &name, &log).await?;
+                let files = branch_ops::has_files(&target);
+                let first = match readme && !files {
+                    true => {
+                        let message = s::NEW_REPO_INITIAL_MESSAGE.get();
+                        branch_ops::start_with_readme(&git, &target, message, &log).await
+                    }
+                    false => Ok(()),
+                };
+                Ok::<_, GitError>((files, first.err()))
             }
             .await;
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
                 match result {
-                    Ok(true) => {
+                    Ok((true, _)) => {
                         let d = dir.clone();
                         this.open(dir.clone(), cx);
                         this.confirm_as(
@@ -371,7 +426,12 @@ impl Tab {
                             move |this, _, cx| this.new_repo_first_commit(d.clone(), cx),
                         );
                     }
-                    Ok(false) => this.open(dir.clone(), cx),
+                    Ok((false, failed)) => {
+                        this.open(dir.clone(), cx);
+                        if let Some(e) = failed {
+                            this.op_error = Some(error_text(&e));
+                        }
+                    }
                     Err(e) => {
                         let text = error_text(&e);
                         this.open_error = Some(text.clone());

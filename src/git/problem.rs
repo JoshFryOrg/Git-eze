@@ -7,6 +7,11 @@
 pub enum Problem {
     /// The repository has no remote to push to or fetch from.
     NoRemote,
+    /// The branch is not on the server (it syncs with nothing, or with a branch that is not
+    /// there), so there is nothing to pull.
+    NotOnServer,
+    /// Git refused a plain push: the branch syncs with one of a different name.
+    OtherName,
     /// The remote has commits this branch lacks (a push was refused as not a fast-forward).
     Behind,
     /// A force push with lease found the remote branch moved since the last fetch.
@@ -29,6 +34,28 @@ pub enum Problem {
     Locked,
 }
 
+/// Whether `text` (git's words, or a provider program's) says the server could not be reached.
+pub fn is_offline(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    [
+        "could not resolve host",
+        "failed to connect",
+        "could not connect to server",
+        "connection timed out",
+        "connection was reset",
+        "network is unreachable",
+        "no route to host",
+        // gh and the other providers' programs, by way of Go's network code.
+        "error connecting to",
+        "dial tcp",
+        "no such host",
+        "i/o timeout",
+        "tls handshake timeout",
+    ]
+    .iter()
+    .any(|s| text.contains(s))
+}
+
 /// Which [`Problem`] git's `stderr` describes, if any.
 pub fn classify(stderr: &str) -> Option<Problem> {
     let e = stderr.to_ascii_lowercase();
@@ -37,6 +64,12 @@ pub fn classify(stderr: &str) -> Option<Problem> {
         Problem::StaleLease
     } else if has("[rejected]") && (has("fetch first") || has("non-fast-forward")) {
         Problem::Behind
+    } else if has("no tracking information for the current branch")
+        || has("but no such ref was fetched")
+    {
+        Problem::NotOnServer
+    } else if has("does not match\nthe name of your current branch") {
+        Problem::OtherName
     } else if has("no configured push destination")
         || has("has no remote")
         || has("no remote repository specified")
@@ -56,12 +89,7 @@ pub fn classify(stderr: &str) -> Option<Problem> {
         || (has("repository '") && has("' not found"))
     {
         Problem::NotFound
-    } else if has("could not resolve host")
-        || has("failed to connect")
-        || has("could not connect to server")
-        || has("connection timed out")
-        || has("network is unreachable")
-    {
+    } else if is_offline(stderr) {
         Problem::Offline
     } else if has("remote") && has("already exists") {
         Problem::RemoteExists
@@ -100,6 +128,10 @@ mod tests {
                 Problem::NoRemote,
             ),
             ("this repository has no remote", Problem::NoRemote),
+            (
+                "There is no tracking information for the current branch.\nPlease specify which",
+                Problem::NotOnServer,
+            ),
             (
                 "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
                 Problem::SshKey,

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds one Git-eze release asset on its own platform: `packaging/package.sh <target> <dist>`, run by each
 # platform job of .github/workflows/deploy.yml on a native runner (and locally on the same OS). Steps: the
-# pinned PDFium (packaging/pdfium.sh), `cargo build --release`, then pack the programs, PDFium and the
+# pinned PDFium (packaging/pdfium.sh), the licence list (ci/licences.py, which rewrites assets/licences.*),
+# `cargo build --release`, then pack the programs, PDFium and the
 # licences as git-eze-<version>-<target>.tar.gz (Linux, macOS), with <asset>.sha256 holding "<hex>  <asset>"
 # beside it. For Windows it stages the files that packaging/windows/msi.sh packs into the .msi.
 # Asset names are what src/updates/release.rs looks for (`app_asset`, D14). A test
@@ -23,6 +24,13 @@ trap 'rm -rf "$work"' EXIT
 pdfium_lib=$(bash packaging/pdfium.sh "$t" "$work/pdfium")
 pdfium_licence="$work/pdfium/LICENSE"
 
+# The list of what this very build compiles in, before build.rs embeds it. Windows has it as `python`, and may
+# have a `python3` that only opens the Store, so take the first that runs.
+python=""
+for p in python3 python; do "$p" -c "" 2>/dev/null && { python=$p; break; }; done
+[ -n "$python" ] || { echo "Python 3 is needed for the licence list" >&2; exit 1; }
+"$python" ci/licences.py
+
 cargo build --release --locked --target "$t"
 out="target/$t/release"
 name="git-eze-$version-$t"
@@ -34,6 +42,7 @@ case "$t" in
     mkdir -p "$payload"
     cp "$out/git-eze.exe" "$out/git-eze-cli.exe" "$pdfium_lib" "$payload/"
     cp "$pdfium_licence" "$payload/LICENSE-pdfium"
+    cp assets/licences.txt "$payload/THIRD-PARTY-LICENCES.txt"
     ls -l "$payload"
     exit 0 ;;
   *)

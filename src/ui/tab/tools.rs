@@ -106,6 +106,9 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if kind == PaletteKind::Repos {
+            app_state::scan_repos_folder(cx);
+        }
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |s, cx| s.focus(window, cx));
         // Again once it is drawn: a press that opened it (the repository name) may still move
@@ -129,14 +132,16 @@ impl Tab {
         }
     }
 
-    /// The repositories the switcher offers: open ones, pinned, then recent, each once.
-    fn switcher_repos(&self, cx: &App) -> Vec<PathBuf> {
+    /// The repositories the switcher offers: open ones, pinned, recent, then the rest of the
+    /// repositories folder, each once.
+    pub(super) fn switcher_repos(&self, cx: &App) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
         let open = app_state::open_repos(cx);
         for p in open
             .into_iter()
             .chain(self.settings.pinned.iter().cloned())
             .chain(self.settings.recent.iter().cloned())
+            .chain(app_state::folder_repos(cx).unwrap_or_default().to_vec())
         {
             let k = crate::app::hub::key(&p);
             if !out.iter().any(|o| crate::app::hub::key(o) == k) {

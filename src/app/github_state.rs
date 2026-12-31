@@ -76,6 +76,9 @@ pub fn filter_issues<'a>(
     }
 }
 
+/// A branch, its commit, and whether it is gone from the server.
+pub type BranchAsStood = (String, String, bool);
+
 #[derive(Debug, Default)]
 pub struct GithubState {
     /// `None` until checked.
@@ -100,8 +103,16 @@ pub struct GithubState {
     pub loading: bool,
     /// The last read's error in gh's words (the lists keep their older contents).
     pub error: Option<String>,
+    /// The last read did not reach the provider: what is shown stays, said quietly.
+    pub offline: bool,
+    /// After a read that failed, the app does not start another by itself before this.
+    retry_at: Option<Instant>,
     /// GitHub's rate limit was reached: no reads before this.
     pub paused_until: Option<Instant>,
+    /// Branches here whose pull request is merged, to offer tidying up after (`git::tidy`).
+    pub merged: Vec<crate::git::tidy::Merged>,
+    /// The branches asked about already, as they stood ([`GithubState::to_ask`]).
+    asked: std::collections::HashSet<BranchAsStood>,
     /// Notifications found by comparing reads (N3b), newest first.
     pub notices: Vec<crate::app::notify::Notice>,
     backoff: Duration,
@@ -122,15 +133,17 @@ impl GithubState {
             return false;
         }
         forced
-            || self
-                .updated
-                .is_none_or(|u| now.duration_since(u) >= INTERVAL)
+            || self.retry_at.is_none_or(|t| now >= t)
+                && self
+                    .updated
+                    .is_none_or(|u| now.duration_since(u) >= INTERVAL)
     }
 
     /// A read for notifications may start with no window focused: none running, not paused,
     /// and the last read older than `notify::POLL` (D3).
     pub fn may_poll(&self, now: Instant) -> bool {
         !self.loading
+            && self.retry_at.is_none_or(|t| now >= t)
             && self.paused_until.is_none_or(|t| now >= t)
             && self
                 .updated
@@ -140,17 +153,53 @@ impl GithubState {
     /// The window just gained focus: read again unless the last read is very recent.
     pub fn may_read_on_focus(&self, now: Instant) -> bool {
         !self.loading
+            && self.retry_at.is_none_or(|t| now >= t)
             && self.paused_until.is_none_or(|t| now >= t)
             && self
                 .updated
                 .is_none_or(|u| now.duration_since(u) >= crate::app::notify::ON_FOCUS)
     }
 
+    /// The local branches worth asking whether they were merged: pushed once, no pull request
+    /// open now, and either checked out or gone from the server. Each is asked about once as it
+    /// stands, a few at a time; one people keep (`develop`) never is.
+    pub fn to_ask(&mut self, refs: &[crate::git::refs::Ref]) -> Vec<BranchAsStood> {
+        use crate::git::refs::RefKind;
+        let open = |b: &str| self.prs.iter().any(|p| p.local_branch() == Some(b));
+        // One with a pull request open is asked about again once that is closed.
+        self.asked.retain(|(b, _, _)| !open(b));
+        let default = self.default_branch.as_deref();
+        refs.iter()
+            .filter(|r| r.kind == RefKind::Branch && r.upstream.is_some())
+            .filter(|r| (r.is_head || r.gone) && !open(&r.name))
+            .filter(|r| !crate::git::tidy::is_long_lived(&r.name, default))
+            .map(|r| (r.name.clone(), r.target.clone(), r.gone))
+            .filter(|key| !self.asked.contains(key))
+            .take(5)
+            .collect()
+    }
+
+    /// The provider answered about these: not asked again as they stand. One it could not be
+    /// asked about (offline) stays to be asked.
+    pub fn answered(&mut self, branches: Vec<BranchAsStood>) {
+        self.asked.extend(branches);
+    }
+
     pub fn read_ok(&mut self, now: Instant) {
         self.updated = Some(now);
         self.error = None;
+        self.offline = false;
+        self.retry_at = None;
         self.paused_until = None;
         self.backoff = Duration::ZERO;
+    }
+
+    /// A read failed with `text` (the provider's words). One that never reached the provider is no
+    /// error to show: a computer is often offline for a while.
+    pub fn read_failed(&mut self, now: Instant, text: String) {
+        self.offline = crate::git::problem::is_offline(&text);
+        self.error = (!self.offline).then_some(text);
+        self.retry_at = Some(now + INTERVAL);
     }
 
     /// The rate limit was reached: wait twice as long as last time (from one interval, up to
@@ -240,6 +289,67 @@ pub fn issue_tree(issues: &[Issue]) -> Vec<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn merged_branches_are_asked_about_once_and_kept_ones_never() {
+        let branch = |name: &str, is_head, gone| crate::git::refs::Ref {
+            kind: crate::git::refs::RefKind::Branch,
+            name: name.into(),
+            target: "1".into(),
+            is_head,
+            upstream: Some(format!("origin/{name}")),
+            ahead: 0,
+            behind: 0,
+            gone,
+        };
+        let mut refs = vec![
+            branch("fix", true, false),
+            branch("old", false, true),
+            branch("elsewhere", false, false),
+            branch("develop", false, true),
+            branch("stable", false, true),
+        ];
+        let mut g = GithubState {
+            default_branch: Some("stable".into()),
+            ..Default::default()
+        };
+        let names = |asked: &[BranchAsStood]| -> Vec<String> {
+            asked.iter().map(|(name, _, _)| name.clone()).collect()
+        };
+        let ask = g.to_ask(&refs);
+        assert_eq!(names(&ask), ["fix", "old"]);
+        assert_eq!(g.to_ask(&refs), ask, "no answer yet: asked again");
+        g.answered(ask);
+        assert!(g.to_ask(&refs).is_empty());
+        refs[0].gone = true;
+        let again = g.to_ask(&refs);
+        assert_eq!(
+            names(&again),
+            ["fix"],
+            "deleted on the server: likely merged"
+        );
+    }
+
+    #[test]
+    fn being_offline_is_no_error_and_keeps_what_was_read() {
+        let now = Instant::now();
+        let mut g = GithubState::default();
+        g.read_ok(now);
+        let later = now + INTERVAL;
+        g.read_failed(
+            later,
+            "Post: dial tcp: lookup api.github.com: no such host".into(),
+        );
+        assert!(g.offline);
+        assert_eq!(g.error, None);
+        assert!(!g.may_read(later, false), "not again at once");
+        assert!(g.may_read(later, true), "unless asked");
+        assert!(g.may_read(later + INTERVAL, false));
+        g.read_failed(later, "HTTP 500".into());
+        assert_eq!((g.offline, g.error.as_deref()), (false, Some("HTTP 500")));
+        g.read_ok(later);
+        assert_eq!((g.offline, g.error), (false, None));
+    }
+
     #[test]
     fn issue_filters_keep_open_closed_or_mine() {
         use super::{IssueFilter, filter_issues};

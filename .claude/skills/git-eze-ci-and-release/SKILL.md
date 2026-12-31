@@ -50,7 +50,7 @@ and the default branch's caches, so no release ever found one, and a publishing 
 | Tag equals `Cargo.toml` version | refused early on every runner, before minutes are spent |
 | apt packages (Linux) | GPUI's xkbcommon, wayland, vulkan, xcb, fontconfig, freetype (the same list as `ci/Dockerfile`) |
 | lint: clippy; test: `packaging/pdfium.sh`, `nextest --no-fail-fast` | the gate on that platform; all failures listed at once; with `GIT_EZE_TEST_PDFIUM` set, the PDF tests draw with the library that ships |
-| build: `packaging/package.sh <target> dist` | PDFium download + SHA-256, `cargo build --release --locked`, the package, a check of what is in it, `.sha256`; on Windows the programs go to `windows-msi` as `payload-<target>` |
+| build: `packaging/package.sh <target> dist` | PDFium download + SHA-256, `ci/licences.py` (the licence list, so it always has the exact versions shipped; the committed copies may lag), `cargo build --release --locked`, the package, a check of what is in it, `.sha256`; on Windows the programs go to `windows-msi` as `payload-<target>` |
 | `windows-msi` (Linux, `ubuntu:26.04` container) | `packaging/windows/msi.sh <target> payload dist`: wixl 0.106 packs the `.msi`, then `msiinfo export` checks the screens, PATH entry, condition, upgrade code and files |
 | `sign-programs`, `sign-msi` (x64 Windows) | skipped until the variable `SIGNING_ACCOUNT` is set (`RELEASING.md`). On, artifacts go `payload` > `signed` > `unsigned` > `asset`, and the `.sha256` is written again after signing. A job after a skipped one is skipped too unless its `if` says otherwise, hence the `!cancelled()` conditions |
 | `upload-artifact` `asset-<target>` | `publish` downloads them all with `merge-multiple` |

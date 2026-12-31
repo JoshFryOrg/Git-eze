@@ -5,6 +5,13 @@ use super::super::signin_dialog::After;
 use super::super::signin_git::CloneAsk;
 use super::*;
 
+/// How soon after opening a repository its remotes are first fetched in the background.
+const FIRST_FETCH: Duration = Duration::from_secs(10);
+/// A tab that is not in front is fetched once in this many rounds.
+const BEHIND_ROUNDS: u32 = 5;
+/// The least wait after a background fetch the server refused.
+const AFTER_REFUSAL: Duration = Duration::from_secs(30 * 60);
+
 impl Tab {
     pub(in crate::ui::tab) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.run_long_full(
@@ -262,45 +269,67 @@ impl Tab {
 
     /// Restarts the background fetch timer for the open repo (off when the interval is 0).
     pub(in crate::ui::tab) fn schedule_background_fetch(&mut self, cx: &mut Context<Self>) {
-        let minutes = self.settings.fetch_interval_minutes;
+        let minutes = self.settings.background_fetch_minutes;
         if minutes == 0 {
             self._fetch_task = None;
             return;
         }
+        let every = Duration::from_secs(u64::from(minutes) * 60);
         self._fetch_task = Some(cx.spawn(async move |this, cx| {
+            // Soon after opening, then at each interval.
+            let mut wait = FIRST_FETCH;
+            let mut round = 0u32;
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_secs(u64::from(minutes) * 60))
-                    .await;
-                let repo = this.update(cx, |this, _| {
+                cx.background_executor().timer(wait).await;
+                wait = every;
+                let repo = this.update(cx, |this, cx| {
+                    let front = this.is_in_front(cx);
+                    let due = front || round.is_multiple_of(BEHIND_ROUNDS);
+                    round = round.wrapping_add(1);
                     // Skip a round while the user's own command is running.
-                    if this.busy || this.progress.is_some() {
-                        None
-                    } else {
-                        this.repo.as_ref().map(|s| s.repo.clone())
-                    }
+                    let free = !this.busy && this.progress.is_none();
+                    this.repo
+                        .as_ref()
+                        .filter(|s| due && free && !s.remotes.is_empty())
+                        .map(|s| s.repo.clone())
                 });
                 let Ok(repo) = repo else { break };
                 let Some(repo) = repo else { continue };
-                let result =
-                    async move { repo.fetch_all(Mode::Background, &Progress::default()).await }
-                        .await;
+                let result = async move {
+                    let quiet = Progress::default();
+                    repo.fetch_all(Mode::Background, &quiet).await
+                }
+                .await;
+                // Never on screen: offline for a while, or a server that wants a sign-in, is for
+                // the user's own next fetch to say. Tried again next time, less often when it is
+                // not the network, as that rarely mends itself.
                 if let Err(e) = &result {
                     tracing::info!("background fetch failed: {e}");
+                    if !crate::git::problem::is_offline(&e.to_string()) {
+                        wait = every.max(AFTER_REFUSAL);
+                    }
+                    continue;
                 }
-                let ok = result.is_ok();
-                if this
-                    .update(cx, |this, cx| {
-                        this.refresh_soon(cx);
-                        if ok {
-                            this.refresh_remote_tags(cx);
-                        }
-                    })
-                    .is_err()
-                {
+                let alive = this.update(cx, |this, cx| {
+                    this.refresh_soon(cx);
+                    this.refresh_remote_tags(cx);
+                    // The network is back: the pull requests need not wait for their own turn.
+                    if this.repo.as_ref().is_some_and(|s| s.github.offline) {
+                        this.refresh_github(true, cx);
+                    }
+                });
+                if alive.is_err() {
                     break;
                 }
             }
         }));
+    }
+
+    /// Whether this tab is the one shown in its window.
+    fn is_in_front(&self, cx: &App) -> bool {
+        app_state::shells(cx)
+            .into_iter()
+            .filter_map(|(_, s)| s.upgrade())
+            .any(|s| s.read(cx).shows(self.id))
     }
 }

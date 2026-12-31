@@ -2,14 +2,20 @@
 
 The maintainer picks every version (maintainer's answer, 2026-12-15). The first release is 0.1.0.
 
-1. On the release branch itself (`next/<version>`, before its pull request into `develop`; maintainer,
+**The first pull request merged into `develop` after a release bumps the version** (maintainer, 2026-12-31), whatever
+else it holds, so `develop` never carries a version that is already out. It does step 1; a Dependabot pull request
+cannot, so then the next one does. Later pull requests leave the version alone, and only the README pictures are
+taken again before the release if a pictured screen changed.
+
+1. On that branch (named `next/<version>`, before its pull request into `develop`, when it is only the release; maintainer,
    2026-12-16, so a release is two pull requests), set `version` in `Cargo.toml` (run `cargo check` so `Cargo.lock` follows), the same
    `version` in `plugin/git-eze/.claude-plugin/plugin.json`, regenerate the skill (`cargo run --bin git-eze-cli --
-   skill render plugin/git-eze/skills/git-eze`; tests fail otherwise), regenerate the licences
-   (`python3 ci/licences.py`, so About lists this release's exact crate versions), refresh the README pictures
+   skill render plugin/git-eze/skills/git-eze`; tests fail otherwise), refresh the README pictures
    (`pwsh ci/readme/capture.ps1` on Windows; look at each before committing), and open a
    pull request into `develop`.
 2. Merge `develop` into `main` (a pull request, as every release).
+   The licence list in About needs no step: the release build makes it (`packaging/package.sh`; maintainer,
+   2026-12-31).
 3. On `main`, tag and push: `git tag v0.1.0 && git push origin v0.1.0`. Only the maintainer pushes tags.
 
 The tag starts `.github/workflows/deploy.yml`. Three jobs per platform (lint, test, build) run at once,

@@ -47,6 +47,7 @@ pub(crate) fn open(cx: &mut TestAppContext, tabs: Vec<PathBuf>, theme: ThemeChoi
         theme,
         no_update_check: true,
         no_avatars: true,
+        background_fetch_minutes: 0,
         restore_session: false,
         welcome_done: true,
         ..Settings::default()

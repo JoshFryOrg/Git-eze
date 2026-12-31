@@ -54,7 +54,12 @@ impl crate::app::i18n::Slot for gpui_kit::SharedString {
 pub const APP_NAME: Text = Text::new("app-name");
 pub const OPEN_REPO: Text = Text::new("open-repo");
 pub const OPEN_PROMPT: Text = Text::new("open-prompt");
+pub const GH_OFFLINE: Text = Text::new("gh-offline");
 pub const RECENT: Text = Text::new("recent");
+pub const REPOS_FOLDER_CHOOSE: Text = Text::new("repos-folder-choose");
+pub const REPOS_FOLDER_CHANGE: Text = Text::new("repos-folder-change");
+pub const REPOS_FOLDER_NONE: Text = Text::new("repos-folder-none");
+pub const REPOS_FOLDER_PROMPT: Text = Text::new("repos-folder-prompt");
 pub const REFRESH: Text = Text::new("refresh");
 pub const TAGS: Text = Text::new("tags");
 pub const CLEAN: Text = Text::new("clean");
@@ -188,7 +193,8 @@ pub const NEW_REPO_MENU: Text = Text::new("new-repo-menu");
 /// The suggested folder name for a new repository.
 pub const NEW_REPO_SUGGESTED: Text = Text::new("new-repo-suggested");
 pub const NEW_REPO_TITLE: Text = Text::new("new-repo-title");
-pub const NEW_REPO_FOLDER: Text = Text::new("new-repo-folder");
+pub const NEW_REPO_NAME: Text = Text::new("new-repo-name");
+pub const NEW_REPO_README: Text = Text::new("new-repo-readme");
 pub const NEW_REPO_BRANCH: Text = Text::new("new-repo-branch");
 pub const NEW_REPO_CREATE: Text = Text::new("new-repo-create");
 pub const NEW_REPO_COMMIT_TITLE: Text = Text::new("new-repo-commit-title");
@@ -875,6 +881,10 @@ pub const SET_FETCH: Text = Text::new("set-fetch");
 pub const SET_PR_BASE: Text = Text::new("set-pr-base");
 pub const SET_PR_BASE_HINT: Text = Text::new("set-pr-base-hint");
 pub const SET_PRIVATE_REFS: Text = Text::new("set-private-refs");
+pub const SET_REPOS_FOLDER: Text = Text::new("set-repos-folder");
+pub const SETH_REPOS_FOLDER: Text = Text::new("seth-repos-folder");
+pub const SET_REPOS_FOLDER_NONE: Text = Text::new("set-repos-folder-none");
+pub const SET_REPOS_FOLDER_CHOOSE: Text = Text::new("set-repos-folder-choose");
 pub const SET_RESTORE: Text = Text::new("set-restore");
 
 // Settings: groups, hints and search
@@ -927,6 +937,7 @@ pub const SETH_PROGRAMS_CUSTOM: Text = Text::new("seth-programs-custom");
 pub const SETK_PULL: Text = Text::new("setk-pull");
 pub const SETK_FETCH: Text = Text::new("setk-fetch");
 pub const SETK_PR_BASE: Text = Text::new("setk-pr-base");
+pub const SETK_REPOS_FOLDER: Text = Text::new("setk-repos-folder");
 pub const SETK_RESTORE: Text = Text::new("setk-restore");
 pub const SETK_THEME: Text = Text::new("setk-theme");
 pub const SETK_SCALE: Text = Text::new("setk-scale");

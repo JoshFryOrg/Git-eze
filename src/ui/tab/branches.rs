@@ -16,7 +16,6 @@ use crate::git::refs::{Ref, split_remote};
 use crate::git::runner::Progress;
 use crate::git::{GitError, Mode};
 use crate::ui::button::Size;
-use crate::ui::zoom::px;
 
 /// The text shown for a failed git command: git's own stderr when there is one.
 /// Unzoomed width a left panel section header spends besides its title: padding, chevron,
@@ -44,6 +43,8 @@ pub(super) fn plain_error(stderr: &str) -> Option<&'static str> {
     use crate::git::problem::{self, Problem};
     Some(match problem::classify(stderr)? {
         Problem::NoRemote => s::ERR_NO_REMOTE.get(),
+        Problem::NotOnServer => s::ERR_NOT_ON_SERVER.get(),
+        Problem::OtherName => s::ERR_OTHER_NAME.get(),
         Problem::Behind => s::ERR_BEHIND.get(),
         Problem::StaleLease => s::ERR_STALE_LEASE.get(),
         Problem::SignIn => s::ERR_SIGN_IN.get(),
@@ -445,6 +446,12 @@ impl Tab {
             .unwrap_or_default()
     }
 
+    /// The checked-out branch, as the left panel lists it.
+    fn head_ref(&self) -> Option<&Ref> {
+        let refs = &self.repo.as_ref()?.refs;
+        refs.iter().find(|r| r.kind == RefKind::Branch && r.is_head)
+    }
+
     // Rendering
 
     /// Fetch, Pull (with its mode menu), Push (force-with-lease only from its menu), Branch.
@@ -463,6 +470,10 @@ impl Tab {
             .map(|st| (st.branch.ahead, st.branch.behind));
         let weak = cx.entity().downgrade();
         let weak2 = weak.clone();
+        let other_name = self.head_ref().and_then(|r| {
+            let remotes = &self.repo.as_ref()?.remotes;
+            crate::app::ref_labels::syncs_with_other_name(r, remotes)
+        });
         let with_keys = |tip: s::Text, id| crate::ui::keymap::with_keys(tip.get(), id);
         div()
             .flex()
@@ -507,7 +518,11 @@ impl Tab {
             )
             .child(
                 self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
-                    .tooltip(with_keys(s::PUSH_TIP, "push"))
+                    .tooltip(match other_name {
+                        Some(up) => s::other_name_tip(up),
+                        None => with_keys(s::PUSH_TIP, "push"),
+                    })
+                    .warn(other_name.is_some())
                     .count(
                         counts
                             .filter(|(ahead, _)| *ahead > 0)
@@ -544,76 +559,6 @@ impl Tab {
                         cx.listener(|this, _, w, cx| this.create_branch_at("HEAD".into(), w, cx)),
                     ),
             )
-    }
-
-    /// The last error, in the flow above the panes (it stays until dismissed).
-    pub(super) fn render_banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div().flex_none().when_some(
-            self.op_error
-                .clone()
-                .filter(|e| super::history::shows_as_error(e)),
-            |d, e| {
-                let behind = e == s::ERR_BEHIND.get();
-                d.child(
-                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
-                        .items_start()
-                        .child(
-                            div()
-                                .id("op-error")
-                                .flex_1()
-                                .min_w_0()
-                                .max_h(px(110.))
-                                .overflow_y_scrollbar()
-                                .child(e),
-                        )
-                        // A refused push: the step it asks for, where it asks for it.
-                        .when(behind, |d| {
-                            d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
-                                    "error-pull",
-                                    crate::ui::button::Size::Small,
-                                )
-                                .icon(crate::ui::icons::PULL)
-                                .label(s::PULL)
-                                .disabled(self.busy)
-                                .on_click(cx.listener(
-                                    |this, _, w, cx| this.pull(this.settings.pull_mode, w, cx),
-                                )),
-                                !self.busy,
-                            ))
-                        })
-                        .when(self.ai_available(cx) && !behind, |d| {
-                            d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
-                                    "explain-error",
-                                    crate::ui::button::Size::Small,
-                                )
-                                .icon(crate::ui::icons::AI)
-                                .label(s::AI_EXPLAIN)
-                                .tooltip(s::AI_EXPLAIN_TIP)
-                                .disabled(self.busy)
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
-                                ),
-                                !self.busy,
-                            ))
-                        })
-                        .child(crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "dismiss-error",
-                                crate::ui::button::Size::Small,
-                            )
-                            .icon(crate::ui::icons::CLOSE)
-                            .label(s::DISMISS)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.op_error = None;
-                                cx.notify();
-                            })),
-                            true,
-                        )),
-                )
-            },
-        )
     }
 }
 
@@ -1065,6 +1010,7 @@ mod side_list_tests {
 
 mod checkout;
 mod elsewhere;
+mod error_banner;
 mod filter;
 mod remote_ops;
 mod remotes;

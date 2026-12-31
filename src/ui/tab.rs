@@ -40,6 +40,7 @@ mod github;
 mod history;
 mod large;
 mod notices;
+mod precommit;
 mod preview;
 mod publish;
 mod review;
@@ -50,6 +51,7 @@ mod signing;
 mod stacks;
 mod staging;
 pub(super) mod terminal;
+mod tidy;
 mod timeline;
 mod tools;
 #[cfg(test)]
@@ -63,6 +65,8 @@ mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_finding;
 #[cfg(test)]
+mod ui_tests_flow;
+#[cfg(test)]
 mod ui_tests_flows;
 #[cfg(test)]
 mod ui_tests_forge;
@@ -74,6 +78,8 @@ mod ui_tests_looks;
 mod ui_tests_net;
 #[cfg(test)]
 mod ui_tests_previews;
+#[cfg(test)]
+mod ui_tests_repos;
 #[cfg(test)]
 mod ui_tests_runs;
 #[cfg(test)]
@@ -305,8 +311,9 @@ pub struct Tab {
     diff_head_h: ScrollHandle,
     /// Scroll of the file preview above the diff (pictures, archive lists).
     diff_extra_scroll: ScrollHandle,
-    /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
-    linked_worktree: bool,
+    /// The main folder of the repository, when a linked worktree of it is open (the tab shows an
+    /// icon and leads with the repository's name).
+    worktree_of: Option<PathBuf>,
     /// The user picked the work-in-progress row; otherwise a refresh shows the checked-out
     /// commit in the right panel (maintainer, 2026-12-18: WIP's panel only when clicked).
     wip_chosen: bool,
@@ -552,10 +559,9 @@ impl Tab {
         self.root().or_else(|| self.unopened.clone())
     }
 
-    /// What the tab shows: the repository's name, or "New tab".
     /// The tab shows a worktree icon: this tab is a linked worktree.
     pub fn is_linked_worktree(&self) -> bool {
-        self.repo.is_some() && self.linked_worktree
+        self.repo.is_some() && self.worktree_of.is_some()
     }
 
     /// What the tab's mark says: a paused operation, uncommitted changes, or neither.
@@ -569,10 +575,27 @@ impl Tab {
         }
     }
 
+    /// What the tab shows: the repository's name (or "New tab") and, for a linked worktree, the
+    /// worktree's own (maintainer, 2026-12-31: a worktree's folder name stood in for the
+    /// repository's, so the tab no longer said which repository it was).
+    pub fn tab_names(&self, cx: &App) -> (String, Option<String>) {
+        let Some(folder) = self.session_folder() else {
+            return (s::NEW_TAB.to_string(), None);
+        };
+        let settings = app_state::settings(cx);
+        let own = settings.repo_name(&folder);
+        match self.worktree_of.as_ref().filter(|_| self.repo.is_some()) {
+            Some(main) => (settings.repo_name(main), Some(own)),
+            None => (own, None),
+        }
+    }
+
+    /// The tab's names on one line, for the window's title and lists of tabs.
     pub fn tab_title(&self, cx: &App) -> String {
-        self.session_folder().map_or(s::NEW_TAB.to_string(), |f| {
-            app_state::settings(cx).repo_name(&f)
-        })
+        match self.tab_names(cx) {
+            (repo, Some(worktree)) => format!("{repo} · {worktree}"),
+            (repo, None) => repo,
+        }
     }
 
     /// Gives this tab the keyboard.

@@ -188,6 +188,11 @@ pub trait Forge: Send + Sync {
     /// The open change requests.
     fn change_requests(&self) -> ForgeFuture<'_, Vec<ChangeRequest>>;
     fn change_request(&self, number: u64) -> ForgeFuture<'_, ChangeRequestDetail>;
+    /// The newest merged change request from `branch` of this repository (not a fork's); `None`
+    /// where the provider's backend does not look.
+    fn merged_from<'a>(&'a self, _branch: &'a str) -> ForgeFuture<'a, Option<ChangeRequest>> {
+        Box::pin(async { Ok(None) })
+    }
     /// A change request's checks; none is an empty list, not an error.
     fn checks(&self, number: u64) -> ForgeFuture<'_, Vec<Check>>;
     /// The newest CI run of each pipeline for commit `head` on `branch`.
@@ -215,6 +220,15 @@ pub trait Forge: Send + Sync {
         Box::pin(async { Ok(MergeMethod::ALL.to_vec()) })
     }
     fn set_draft(&self, number: u64, draft: bool) -> ForgeFuture<'_, ()>;
+    /// How many commits of the base an open change request's branch does not have; `None` where
+    /// the provider's backend cannot bring it up to date ([`Forge::update_branch`]).
+    fn behind<'a>(&'a self, _cr: &'a ChangeRequestDetail) -> ForgeFuture<'a, Option<u64>> {
+        Box::pin(async { Ok(None) })
+    }
+    /// Merges the base into the change request's branch, on the server.
+    fn update_branch(&self, _number: u64) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(GitError::Other("not offered by this provider".into())) })
+    }
     fn comment<'a>(&'a self, number: u64, body: &'a str) -> ForgeFuture<'a, ()>;
     fn review<'a>(&'a self, number: u64, kind: ReviewKind, body: &'a str) -> ForgeFuture<'a, ()>;
     fn rerun_failed(&self, run_id: u64) -> ForgeFuture<'_, ()>;

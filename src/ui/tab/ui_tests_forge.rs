@@ -79,6 +79,7 @@ fn a_picture_placeholder_becomes_an_image_through_the_provider(cx: &mut TestAppC
                 unfolded: Default::default(),
                 runs: Vec::new(),
                 merge_methods: Vec::new(),
+                behind: None,
             });
             cx.notify();
         })

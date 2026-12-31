@@ -27,7 +27,7 @@ mod more;
 mod terminal;
 
 /// The choices for background fetching, in minutes (0 is never).
-const FETCH_CHOICES: [u32; 5] = [0, 5, 15, 30, 60];
+const FETCH_CHOICES: [u32; 6] = [0, 1, 2, 5, 15, 30];
 
 /// The open Settings page: its fields, the chosen group, and which disclosures are open.
 pub(super) struct SettingsPage {
@@ -92,6 +92,24 @@ fn switch(id: &'static str, on: bool, f: fn(&mut crate::app::settings::Settings)
 type Choice = (SharedString, bool, Rc<dyn Fn(&mut App)>);
 
 /// A small button showing the current choice, opening a menu of the others.
+/// The repositories folder: none, the one chosen, or choosing another.
+fn repos_folder_select(chosen: Option<&std::path::Path>) -> AnyElement {
+    let mut choices: Vec<Choice> = vec![(
+        s::SET_REPOS_FOLDER_NONE.into(),
+        chosen.is_none(),
+        Rc::new(|cx| app_state::set_repos_folder(None, cx)),
+    )];
+    if let Some(folder) = chosen {
+        choices.push((folder.display().to_string().into(), true, Rc::new(|_| {})));
+    }
+    choices.push((
+        s::SET_REPOS_FOLDER_CHOOSE.into(),
+        false,
+        Rc::new(app_state::choose_repos_folder),
+    ));
+    select("set-repos-folder", choices)
+}
+
 fn select(id: &'static str, choices: Vec<Choice>) -> AnyElement {
     let current = choices
         .iter()
@@ -608,7 +626,7 @@ impl Tab {
                         crate::msg!("set-fetch-every-minutes", minutes = m).into()
                     }
                 };
-                let now = st.fetch_interval_minutes;
+                let now = st.background_fetch_minutes;
                 let mut list: Vec<u32> = FETCH_CHOICES.to_vec();
                 if !list.contains(&now) {
                     list.push(now);
@@ -622,7 +640,7 @@ impl Tab {
                             m == now,
                             Rc::new(move |cx: &mut App| {
                                 app_state::update_settings(cx, move |s| {
-                                    s.fetch_interval_minutes = m
+                                    s.background_fetch_minutes = m
                                 })
                             }),
                         )
@@ -657,6 +675,11 @@ impl Tab {
                     div().into_any_element(),
                 )
             }
+            Item::ReposFolder => row(
+                s::SET_REPOS_FOLDER.get(),
+                hint(s::SETH_REPOS_FOLDER.get()),
+                repos_folder_select(st.repos_folder.as_deref()),
+            ),
             Item::Restore => row(
                 s::SET_RESTORE.get(),
                 None,
